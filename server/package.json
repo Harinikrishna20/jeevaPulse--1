@@ -1,0 +1,29 @@
+{
+  "name": "@jeevapulse/server",
+  "version": "1.0.0",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "create-admin": "node scripts/create-admin.js",
+    "inventory-alerts": "node scripts/send-inventory-alerts.js",
+    "demo-data": "node scripts/manage-demo-data.js",
+    "demo-data:seed": "node scripts/manage-demo-data.js seed",
+    "demo-data:counts": "node scripts/manage-demo-data.js counts",
+    "demo-data:reset": "node scripts/manage-demo-data.js reset",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "express-validator": "^7.2.1",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^9.13.6",
+    "nodemailer": "^10.6.7"
+  }
+}
