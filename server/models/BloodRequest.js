@@ -4,6 +4,16 @@ const { bloodGroups } = require("./User");
 const components = ["whole_blood", "packed_red_blood_cells", "platelets", "plasma"];
 const priorities = ["standard", "urgent", "emergency"];
 const statuses = ["open", "in_progress", "fulfilled", "cancelled"];
+const workflowStatuses = [
+  "submitted",
+  "pending_hospital_verification",
+  "verified",
+  "donor_response_received",
+  "blood_arranged",
+  "completed",
+  "rejected",
+  "cancelled",
+];
 
 const historySchema = new mongoose.Schema({
   status: {
@@ -14,7 +24,9 @@ const historySchema = new mongoose.Schema({
   actor: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
-    required: true,
+    required() {
+      return Boolean(this.ownerDocument().requester);
+    },
   },
   note: {
     type: String,
@@ -40,14 +52,15 @@ const priorityHistorySchema = new mongoose.Schema({
   actor: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
-    required: true,
+    required() {
+      return Boolean(this.ownerDocument().requester);
+    },
   },
   reason: {
     type: String,
     trim: true,
     minlength: 10,
     maxlength: 300,
-    required: true,
   },
   changedAt: {
     type: Date,
@@ -59,12 +72,47 @@ const bloodRequestSchema = new mongoose.Schema({
   requester: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "User",
+    required() {
+      return !this.guestTrackingTokenHash;
+    },
+  },
+  hospitalId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Hospital",
+    index: true,
+  },
+  hospitalNameSnapshot: {
+    type: String,
+    trim: true,
+    maxlength: 120,
+  },
+  hospitalVerificationStatus: {
+    type: String,
+    enum: ["pending", "verified", "rejected"],
+    default: "pending",
     required: true,
     index: true,
   },
+  workflowStatus: {
+    type: String,
+    enum: workflowStatuses,
+    default: "submitted",
+    required: true,
+    index: true,
+  },
+  hospitalVerificationNotes: {
+    type: String,
+    trim: true,
+    maxlength: 300,
+  },
+  hospitalVerifiedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+  },
+  hospitalVerifiedAt: Date,
   createdByRole: {
     type: String,
-    enum: ["requester", "hospital"],
+    enum: ["user", "requester", "hospital"],
     required: true,
   },
   bloodGroup: {
@@ -108,6 +156,46 @@ const bloodRequestSchema = new mongoose.Schema({
     trim: true,
     maxlength: 80,
   },
+  patientName: {
+    type: String,
+    trim: true,
+    maxlength: 80,
+  },
+  contactPhone: {
+    type: String,
+    trim: true,
+    maxlength: 20,
+  },
+  guestPatientName: {
+    type: String,
+    trim: true,
+    maxlength: 80,
+    required() {
+      return Boolean(this.guestTrackingTokenHash);
+    },
+  },
+  guestContactPhone: {
+    type: String,
+    trim: true,
+    maxlength: 20,
+    required() {
+      return Boolean(this.guestTrackingTokenHash);
+    },
+  },
+  guestTrackingTokenHash: {
+    type: String,
+    select: false,
+    required() {
+      return !this.requester;
+    },
+  },
+  guestAccessExpiresAt: {
+    type: Date,
+    select: false,
+    required() {
+      return Boolean(this.guestTrackingTokenHash);
+    },
+  },
   requiredBy: {
     type: Date,
   },
@@ -146,7 +234,9 @@ const bloodRequestSchema = new mongoose.Schema({
 
 bloodRequestSchema.index({ status: 1, city: 1, bloodGroup: 1, createdAt: -1 });
 bloodRequestSchema.index({ requester: 1, createdAt: -1 });
+bloodRequestSchema.index({ hospitalId: 1, workflowStatus: 1, createdAt: -1 });
+bloodRequestSchema.index({ guestTrackingTokenHash: 1 }, { unique: true, sparse: true, name: "guest_tracking_token_unique" });
 
 const BloodRequest = mongoose.model("BloodRequest", bloodRequestSchema);
 
-module.exports = { BloodRequest, components, priorities, statuses };
+module.exports = { BloodRequest, components, priorities, statuses, workflowStatuses };

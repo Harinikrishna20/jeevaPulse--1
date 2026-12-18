@@ -1,0 +1,126 @@
+.google-sign-in {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.google-sign-in-widget {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: min(100%, 400px);
+  min-height: 44px;
+}
+
+.google-sign-in-button {
+  min-height: 44px;
+}
+
+.google-sign-in-widget.is-loading .google-sign-in-button {
+  opacity: .35;
+  pointer-events: none;
+}
+
+.google-sign-in-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--jp-glass-border);
+  border-radius: 999px;
+  color: var(--jp-text);
+  background: rgba(9, 6, 9, .88);
+  font-size: .9rem;
+}
+
+.google-sign-in-unconfigured {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: min(100%, 400px);
+  min-height: 54px;
+  padding: 9px 13px;
+  border: 1px solid var(--jp-glass-border);
+  border-radius: 13px;
+  color: var(--jp-muted);
+  background: rgba(255, 255, 255, .035);
+  text-align: left;
+}
+
+.google-sign-in-placeholder-mark {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(66, 133, 244, .18);
+  border-radius: 10px;
+  color: #4285f4;
+  background: #fff;
+  font-family: Arial, sans-serif;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.google-sign-in-placeholder-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: grid;
+  gap: 3px;
+}
+
+.google-sign-in-placeholder-copy strong {
+  color: inherit;
+  font-size: .86rem;
+  font-weight: 700;
+}
+
+.google-sign-in-placeholder-copy small {
+  color: var(--jp-muted);
+  font-size: .68rem;
+  line-height: 1.4;
+}
+
+.google-sign-in-unavailable {
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  border-radius: 999px;
+  color: var(--jp-muted);
+  background: rgba(255, 255, 255, .07);
+  font-size: .59rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.google-sign-in-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--jp-muted);
+  font-size: .78rem;
+}
+
+.google-sign-in-divider::before,
+.google-sign-in-divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--jp-line);
+  content: "";
+}
+
+.google-sign-in-role {
+  margin: 0 0 10px;
+}
+
+.google-sign-in-role label {
+  display: grid;
+  gap: 7px;
+  color: var(--jp-muted);
+  font-size: .82rem;
+}
+
+.google-sign-in-role select {
+  width: 100%;
+}

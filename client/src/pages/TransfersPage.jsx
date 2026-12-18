@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { FormField, FormMessage, getErrorMessage } from "../components/FormControls.jsx";
+import HospitalAutocomplete from "../components/HospitalAutocomplete.jsx";
 import api from "../services/api.js";
 
 const components = [
@@ -27,10 +28,8 @@ function TransfersPage() {
   const [sourcePagination, setSourcePagination] = useState({ totalPages: 1 });
   const [selectedBatchId, setSelectedBatchId] = useState("");
   const [quantity, setQuantity] = useState("1");
-  const [organizations, setOrganizations] = useState([]);
   const [organizationSearch, setOrganizationSearch] = useState("");
   const [selectedOrganizationId, setSelectedOrganizationId] = useState("");
-  const [organizationLoading, setOrganizationLoading] = useState(false);
   const [direction, setDirection] = useState("incoming");
   const [transfers, setTransfers] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalItems: 0 });
@@ -40,7 +39,6 @@ function TransfersPage() {
   const [saving, setSaving] = useState(false);
   const [actioning, setActioning] = useState("");
   const [error, setError] = useState("");
-  const [organizationError, setOrganizationError] = useState("");
   const [notice, setNotice] = useState("");
   const [batchError, setBatchError] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
@@ -90,41 +88,6 @@ function TransfersPage() {
     loadTransfers();
   }, [loadTransfers]);
 
-  useEffect(() => {
-    const search = organizationSearch.trim();
-    if (search.length < 2) {
-      setOrganizations([]);
-      setOrganizationLoading(false);
-      setOrganizationError("");
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(async () => {
-      setOrganizationLoading(true);
-      setOrganizationError("");
-      try {
-        const { data } = await api.get(`/transfers/organizations?search=${encodeURIComponent(search)}`, {
-          signal: controller.signal,
-        });
-        setOrganizations(data.items);
-      } catch (requestError) {
-        if (!controller.signal.aborted) {
-          setOrganizationError(getErrorMessage(requestError, "Could not search verified organizations."));
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setOrganizationLoading(false);
-        }
-      }
-    }, 250);
-
-    return () => {
-      clearTimeout(timeoutId);
-      controller.abort();
-    };
-  }, [organizationSearch]);
-
   async function createTransfer(event) {
     event.preventDefault();
     const formElement = event.currentTarget;
@@ -152,7 +115,6 @@ function TransfersPage() {
       setQuantity("1");
       setSelectedOrganizationId("");
       setOrganizationSearch("");
-      setOrganizations([]);
       setNotice("Transfer offer created. The selected stock is reserved until receipt is confirmed, the offer is cancelled, or a rejected shipment is physically returned.");
       setDirection("outgoing");
       setPage(1);
@@ -265,45 +227,23 @@ function TransfersPage() {
             </FormField>
           )}
 
-          <label className="form-field">
-            <span>Find destination organization</span>
-            <input
-              type="search"
-              value={organizationSearch}
-              onChange={(event) => {
-                setOrganizationSearch(event.target.value);
-                setSelectedOrganizationId("");
-                setOrganizations([]);
-                setOrganizationLoading(event.target.value.trim().length >= 2);
-              }}
-              minLength="2"
-              maxLength="80"
-              placeholder="Search organization name"
-            />
-          </label>
-          {organizationLoading && <p className="form-hint">Searching verified organizations…</p>}
-          {organizationError && <FormMessage>{organizationError}</FormMessage>}
-          {organizations.length > 0 && (
-            <label className="form-field">
-              <span>Destination</span>
-              <select
-                name="destinationOrganizationId"
-                value={selectedOrganizationId}
-                onChange={(event) => setSelectedOrganizationId(event.target.value)}
-                required
-              >
-                <option value="" disabled>Select destination</option>
-                {organizations.map((organization) => (
-                  <option value={organization.id} key={organization.id}>
-                    {organization.name} · {organization.role.replace("_", " ")}{organization.city ? ` · ${organization.city}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {organizationSearch.trim().length >= 2 && !organizationLoading && organizations.length === 0 && !organizationError && (
-            <p className="form-hint">No verified organizations match that name.</p>
-          )}
+          <HospitalAutocomplete
+            id="destinationOrganizationSearch"
+            label="Find destination organization"
+            value={organizationSearch}
+            endpoint="/transfers/organizations"
+            queryParam="search"
+            limitParam={null}
+            minimumQueryLength={2}
+            placeholder="Search verified organization name"
+            sourceNote="Only other verified, active hospitals and blood banks are available as destinations."
+            onChange={(value) => {
+              setOrganizationSearch(value);
+              setSelectedOrganizationId("");
+            }}
+            onSelect={(organization) => setSelectedOrganizationId(organization.id)}
+          />
+          <input type="hidden" name="destinationOrganizationId" value={selectedOrganizationId} />
           <FormField id="transferNote" label="Optional note">
             <input id="transferNote" name="note" type="text" maxLength="300" />
           </FormField>
@@ -401,7 +341,7 @@ function TransferCard({ transfer, direction, actioning, onAction }) {
         {transfer.statusHistory.map((entry, index) => (
           <div key={`${entry.status}-${entry.changedAt}`}>
             <strong>{transferStatusLabel(entry.status)}</strong>
-            <span>{entry.actor?.name || "Organization staff"} · {new Date(entry.changedAt).toLocaleString()}</span>
+            <span>{entry.actor?.name ? `${entry.actor.name} · ` : ""}{new Date(entry.changedAt).toLocaleString()}</span>
             {entry.note && <small>{entry.note}</small>}
             {index === 0 && <small>Transfer ID: {transfer.id}</small>}
           </div>

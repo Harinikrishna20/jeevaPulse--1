@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../services/api.js";
 import { FormMessage, getErrorMessage } from "../components/FormControls.jsx";
+import HospitalAutocomplete from "../components/HospitalAutocomplete.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const componentNames = {
@@ -20,8 +21,11 @@ function BloodRequestDetailPage() {
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [escalationPriority, setEscalationPriority] = useState("");
-  const [escalationReason, setEscalationReason] = useState("");
+  const [verificationReason, setVerificationReason] = useState("");
   const [shareVolunteerPhone, setShareVolunteerPhone] = useState(false);
+  const [hospitalSearch, setHospitalSearch] = useState("");
+  const [selectedHospital, setSelectedHospital] = useState(null);
+  const [assignmentMessage, setAssignmentMessage] = useState("");
 
   const loadRequest = useCallback(async () => {
     setError("");
@@ -125,6 +129,52 @@ function BloodRequestDetailPage() {
     }
   }
 
+  async function reviewRequest(decision) {
+    setError("");
+    setNotificationWarning("");
+    setWorking(true);
+    try {
+      await api.patch(`/admin/blood-requests/${id}/verification`, {
+        decision,
+        ...(decision === "rejected" ? { reason: verificationReason.trim() } : {}),
+      });
+      setVerificationReason("");
+      await loadRequest();
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, "Could not review this request."));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function linkRequestToHospital() {
+    if (!selectedHospital) {
+      setError("Select an active, verified hospital from the suggestions.");
+      return;
+    }
+    if (!window.confirm(`Link this request to ${selectedHospital.name}? The assigned hospital will be able to review it.`)) {
+      return;
+    }
+    setError("");
+    setNotificationWarning("");
+    setAssignmentMessage("");
+    setWorking(true);
+    try {
+      const { data } = await api.patch(`/admin/blood-requests/${id}/hospital`, {
+        hospitalId: selectedHospital.id,
+      });
+      setAssignmentMessage(`Request linked to ${data.request.hospitalName}. The hospital can now review it.`);
+      setNotificationWarning(data.auditWarning || "");
+      setHospitalSearch("");
+      setSelectedHospital(null);
+      await loadRequest();
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, "Could not link this request to the hospital."));
+    } finally {
+      setWorking(false);
+    }
+  }
+
   async function escalatePriority(event) {
     event.preventDefault();
     setError("");
@@ -133,11 +183,9 @@ function BloodRequestDetailPage() {
     try {
       const { data } = await api.patch(`/blood-requests/${id}/priority`, {
         priority: escalationPriority || availableEscalations[0],
-        reason: escalationReason.trim(),
       });
       setNotificationWarning([data.notificationWarning, data.auditWarning].filter(Boolean).join(" "));
       setEscalationPriority("");
-      setEscalationReason("");
       await loadRequest();
     } catch (requestError) {
       setError(getErrorMessage(requestError, "Could not escalate request priority."));
@@ -153,9 +201,9 @@ function BloodRequestDetailPage() {
     return <main className="workspace-page"><FormMessage>{error || "Blood request not found."}</FormMessage><Link to="/requests">Back to requests</Link></main>;
   }
 
-  const isDonor = user.role === "donor";
+  const isDonor = ["user", "donor", "requester"].includes(user.role);
   const isVolunteer = user.role === "volunteer";
-  const isCoordinator = !isDonor && !isVolunteer;
+  const isCoordinator = request.isOwner || ["hospital", "admin"].includes(user.role);
   const canCancel = request.canCancel && ["open", "in_progress"].includes(request.status);
   const canResolve = request.canUpdateStatus && ["open", "in_progress"].includes(request.status);
   const priorityOrder = { standard: 0, urgent: 1, emergency: 2 };
@@ -178,6 +226,7 @@ function BloodRequestDetailPage() {
 
       <FormMessage>{error}</FormMessage>
       <FormMessage>{notificationWarning}</FormMessage>
+      <FormMessage success>{assignmentMessage}</FormMessage>
       {request.isDemo && (
         <div className="demo-data-banner" role="note">
           Demo Data – Fictional Records. This request is not a real emergency and does not indicate real-world blood availability.
@@ -186,8 +235,61 @@ function BloodRequestDetailPage() {
       <section className="request-detail-panel">
         <div className="detail-status-row">
           <span className={`priority-pill ${request.priority}`}>{request.priority}</span>
-          <span className={`request-status ${request.status}`}>{request.status.replace("_", " ")}</span>
+          <span className={`request-status ${request.workflowStatus}`}>{request.workflowStatus.replaceAll("_", " ")}</span>
         </div>
+        {request.hospitalVerificationStatus !== "verified" && (
+          <p className="form-hint" role="status">
+            Hospital verification: {request.hospitalVerificationStatus || "pending"}. Donors cannot respond until authorized hospital staff verify the request.
+          </p>
+        )}
+        {user.role === "admin" && !request.hospitalId && request.hospitalName && (
+          <div className="request-actions admin-request-hospital-assignment">
+            <p>This request has a hospital name but is not linked to a hospital record. Select the verified record to assign it; name matching alone never links a request.</p>
+            <HospitalAutocomplete
+              id="admin-request-hospital"
+              label="Link to verified hospital"
+              placeholder="Search hospital name or city"
+              value={hospitalSearch}
+              onChange={(value) => {
+                setHospitalSearch(value);
+                if (selectedHospital?.name !== value) {
+                  setSelectedHospital(null);
+                }
+              }}
+              onSelect={(hospital) => {
+                setSelectedHospital(hospital);
+                setHospitalSearch(hospital.name);
+              }}
+              required
+            />
+            <button
+              className="button button-primary"
+              type="button"
+              onClick={linkRequestToHospital}
+              disabled={working || !selectedHospital}
+            >
+              {working ? "Linking…" : "Link request to hospital"}
+            </button>
+          </div>
+        )}
+        {user.role === "admin" && request.hospitalId && request.hospitalVerificationStatus === "pending" && (
+          <div className="request-actions">
+            <button className="button button-primary" type="button" onClick={() => reviewRequest("verified")} disabled={working}>
+              Verify request
+            </button>
+            <input
+              aria-label="Reason for rejecting this request"
+              value={verificationReason}
+              onChange={(event) => setVerificationReason(event.target.value)}
+              placeholder="Reason required to reject"
+              minLength="10"
+              maxLength="300"
+            />
+            <button className="button button-secondary" type="button" onClick={() => reviewRequest("rejected")} disabled={working || verificationReason.trim().length < 10}>
+              Reject request
+            </button>
+          </div>
+        )}
         {request.priority === "emergency" && (
           <p className="emergency-service-note">
             Emergency priority is self-reported and sends an in-app attention alert to administrators only. It does not contact emergency services or dispatch responders. For immediate danger, contact local emergency services directly.
@@ -203,26 +305,15 @@ function BloodRequestDetailPage() {
           {isCoordinator && (
             <>
               <div><dt>Internal patient reference</dt><dd>{request.patientReference || "Not provided"}</dd></div>
+              <div><dt>Patient name</dt><dd>{request.patientName || request.guestPatientName || "Not provided"}</dd></div>
+              <div><dt>Contact number</dt><dd>{request.contactPhone || request.guestContactPhone || "Not provided"}</dd></div>
               <div className="wide-fact"><dt>Coordination notes</dt><dd>{request.notes || "No notes"}</dd></div>
             </>
           )}
         </dl>
-        <div className="location-map-action">
-          <a
-            className="button button-secondary"
-            href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(request.city)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open ${request.city} in OpenStreetMap in a new tab`}
-          >
-            Open city map <span aria-hidden="true">↗</span>
-          </a>
-          <p className="form-hint">
-            Opens OpenStreetMap with this city only when selected. JeevaPulse does not collect precise patient locations or send a location automatically.
-          </p>
-        </div>
-
-        {isDonor && ["open", "in_progress"].includes(request.status) && (
+        {isDonor
+          && request.hospitalVerificationStatus === "verified"
+          && ["open", "in_progress"].includes(request.status) && (
           <div className="response-action">
             <p>Responding means you may be available for follow-up. It does not confirm eligibility or compatibility; the care team will verify those.</p>
             <button className={`button ${request.myResponseStatus === "interested" ? "button-secondary" : "button-primary"}`} type="button" onClick={respond} disabled={working}>
@@ -306,23 +397,21 @@ function BloodRequestDetailPage() {
                 ))}
               </select>
             </label>
-            <label className="form-field" htmlFor="escalationReason">
-              <span>Reason (10–300 characters)</span>
-              <textarea
-                id="escalationReason"
-                value={escalationReason}
-                onChange={(event) => setEscalationReason(event.target.value)}
-                minLength={10}
-                maxLength={300}
-                rows="3"
-                required
-              />
-            </label>
             <p className="form-hint">Priority can only be raised on an active request. Escalations are audited and are not clinical triage or emergency dispatch. Do not include patient-identifying information.</p>
-            <button className="button button-primary" type="submit" disabled={working || escalationReason.trim().length < 10}>
+            <button className="button button-primary" type="submit" disabled={working}>
               {working ? "Escalating…" : "Escalate priority"}
             </button>
           </form>
+        )}
+        {request.isOwner
+          && ["user", "donor", "requester"].includes(user.role)
+          && request.component === "packed_red_blood_cells"
+          && request.hospitalVerificationStatus === "verified"
+          && ["open", "in_progress"].includes(request.status) && (
+          <div className="response-action">
+            <p>Search opt-in donor profiles in this city using self-reported blood groups.</p>
+            <Link className="button button-secondary" to={`/requests/${id}/donors`}>Find donors</Link>
+          </div>
         )}
       </section>
 
@@ -377,7 +466,7 @@ function BloodRequestDetailPage() {
                 <span className="timeline-dot" />
                 <div>
                   <strong>{item.fromPriority ? `${item.fromPriority} → ${item.toPriority}` : `Initial priority: ${item.toPriority}`}</strong>
-                  <time>{item.actor?.name || "Organization staff"} · {new Date(item.changedAt).toLocaleString()}</time>
+                  <time>{item.actor?.name ? `${item.actor.name} · ` : ""}{new Date(item.changedAt).toLocaleString()}</time>
                   <small>{item.reason}</small>
                 </div>
               </li>

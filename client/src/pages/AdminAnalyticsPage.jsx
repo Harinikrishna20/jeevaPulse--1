@@ -28,7 +28,7 @@ const metricLabels = [
 
 function AdminAnalyticsPage() {
   const [period, setPeriod] = useState("7d");
-  const [scope, setScope] = useState("all");
+  const [scope, setScope] = useState("real");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [analytics, setAnalytics] = useState(null);

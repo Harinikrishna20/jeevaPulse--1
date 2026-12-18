@@ -7,6 +7,15 @@ const { publicRegistrationRoles } = require("../utils/account-roles");
 
 test("public registration does not allow administrator accounts", () => {
   assert.equal(publicRegistrationRoles.includes("admin"), false);
+  assert.deepEqual(publicRegistrationRoles, ["user"]);
+});
+
+test("common user accounts can access donation and request workflows", () => {
+  const user = { role: "user" };
+  assert.equal(canAccessRoles(user, ["donor"]), true);
+  assert.equal(canAccessRoles(user, ["requester"]), true);
+  assert.equal(canAccessRoles(user, ["admin"]), false);
+  assert.equal(canAccessRoles(user, ["hospital"]), false);
 });
 
 test("organization permissions require administrator verification", () => {
@@ -44,6 +53,7 @@ test("serialized user records omit password and session secrets", () => {
     fullName: "Example Donor",
     email: "donor@example.com",
     passwordHash: "hashed-password",
+    googleId: "google-subject",
     role: "donor",
     tokenVersion: 3,
     passwordResetTokenHash: "hashed-reset-token",
@@ -52,9 +62,18 @@ test("serialized user records omit password and session secrets", () => {
 
   const record = user.toJSON();
   assert.equal(record.passwordHash, undefined);
+  assert.equal(record.googleId, undefined);
   assert.equal(record.tokenVersion, undefined);
   assert.equal(record.passwordResetTokenHash, undefined);
   assert.equal(record.passwordResetExpiresAt, undefined);
+});
+
+test("Google account identifiers have a unique sparse index", () => {
+  const googleIndex = User.schema.indexes().find(([fields, options]) => (
+    fields.googleId === 1 && options.unique && options.sparse
+  ));
+  assert.ok(googleIndex);
+  assert.equal(User.schema.path("googleId").options.select, false);
 });
 
 test("email notification preferences are off by default and verification secrets stay private", () => {

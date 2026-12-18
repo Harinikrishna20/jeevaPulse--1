@@ -75,7 +75,7 @@ function serializeInventory(item) {
 }
 
 function inventoryFilter(request) {
-  const filter = {};
+  const filter = { isDemo: { $ne: true } };
   if (request.user.role !== "admin") {
     filter.organization = request.user._id;
   } else if (request.query.organizationId) {

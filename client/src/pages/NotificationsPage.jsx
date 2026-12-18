@@ -164,6 +164,7 @@ function NotificationsPage() {
                 {notification.isDemo && <span className="demo-record-badge">DEMO</span>}
                 <h2>{notification.title}</h2>
                 <p>{notification.message}</p>
+                {notification.actorName && <p className="notification-actor">From {notification.actorName}</p>}
                 <time>{new Date(notification.createdAt).toLocaleString()}</time>
               </div>
               <div className="notification-actions">

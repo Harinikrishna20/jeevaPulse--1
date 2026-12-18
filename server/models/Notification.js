@@ -6,10 +6,16 @@ const notificationSchema = new mongoose.Schema({
     ref: "User",
     required: true,
   },
+  actor: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    default: null,
+  },
   type: {
     type: String,
     enum: [
       "donor_response",
+      "donor_match_request",
       "volunteer_response",
       "request_status",
       "request_priority",

@@ -15,9 +15,12 @@ const authRoute = require("./routes/auth");
 const bloodRequestRoute = require("./routes/blood-requests");
 const donorRoute = require("./routes/donors");
 const healthRoute = require("./routes/health");
+const hospitalsRoute = require("./routes/hospitals");
+const hospitalStaffRoute = require("./routes/hospital-staff");
 const inventoryRoute = require("./routes/inventory");
 const notificationsRoute = require("./routes/notifications");
 const profileRoute = require("./routes/profile");
+const publicRoute = require("./routes/public");
 const transfersRoute = require("./routes/transfers");
 const volunteersRoute = require("./routes/volunteers");
 
@@ -29,7 +32,15 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 app.disable("x-powered-by");
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      "script-src": ["'self'", "https://accounts.google.com/gsi/client"],
+      "frame-src": ["'self'", "https://accounts.google.com/gsi/"],
+      "connect-src": ["'self'", "https://accounts.google.com/gsi/"],
+    },
+  },
+}));
 app.use(cors({
   origin: allowedClientOrigins,
 }));
@@ -42,6 +53,9 @@ app.use(rateLimit({
 }));
 
 app.use("/api/health", healthRoute);
+app.use("/api/public", requireDatabase, publicRoute);
+app.use("/api/hospitals", requireDatabase, hospitalsRoute);
+app.use("/api/hospital-staff", requireDatabase, hospitalStaffRoute);
 app.use("/api/auth", requireDatabase, authRoute);
 app.use("/api/profile", requireDatabase, profileRoute);
 app.use("/api/admin", requireDatabase, adminRoute);

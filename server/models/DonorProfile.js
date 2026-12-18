@@ -16,6 +16,10 @@ const donorProfileSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  shareInMatchDirectory: {
+    type: Boolean,
+    default: false,
+  },
   lastDonationAt: {
     type: Date,
   },
@@ -27,6 +31,8 @@ const donorProfileSchema = new mongoose.Schema({
 }, {
   timestamps: true,
 });
+
+donorProfileSchema.index({ availability: 1, shareInMatchDirectory: 1, isDemo: 1 });
 
 const DonorProfile = mongoose.model("DonorProfile", donorProfileSchema);
 

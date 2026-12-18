@@ -1,0 +1,70 @@
+.hospital-document-manager {
+  display: grid;
+  gap: 16px;
+}
+
+.hospital-document-heading h3 {
+  margin: 8px 0;
+  color: var(--jp-text);
+  font-size: 19px;
+}
+
+.hospital-document-heading p,
+.hospital-document-empty {
+  margin: 0;
+  color: var(--jp-muted);
+  font-size: 13px;
+}
+
+.hospital-document-upload {
+  display: grid;
+  grid-template-columns: minmax(180px, .7fr) minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.hospital-document-upload input[type="file"] {
+  min-height: 46px;
+  padding: 10px;
+}
+
+.hospital-document-list {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hospital-document-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid var(--jp-glass-border);
+  border-radius: 12px;
+  background: var(--jp-glass);
+}
+
+.hospital-document-list li div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hospital-document-list strong {
+  overflow-wrap: anywhere;
+}
+
+.hospital-document-list span {
+  color: var(--jp-muted);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+@media (max-width: 720px) {
+  .hospital-document-upload {
+    grid-template-columns: 1fr;
+  }
+}

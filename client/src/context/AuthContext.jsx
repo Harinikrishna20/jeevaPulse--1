@@ -76,6 +76,12 @@ export function AuthProvider({ children }) {
     return data.user;
   }, [saveSession]);
 
+  const googleLogin = useCallback(async (details) => {
+    const { data } = await api.post("/auth/google", details);
+    saveSession(data);
+    return data.user;
+  }, [saveSession]);
+
   const register = useCallback(async (details) => {
     const { data } = await api.post("/auth/register", details);
     saveSession(data);
@@ -103,11 +109,12 @@ export function AuthProvider({ children }) {
     loading,
     authError,
     login,
+    googleLogin,
     register,
     logout,
     refreshUser,
     clearSession,
-  }), [user, token, loading, authError, login, register, logout, refreshUser, clearSession]);
+  }), [user, token, loading, authError, login, googleLogin, register, logout, refreshUser, clearSession]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

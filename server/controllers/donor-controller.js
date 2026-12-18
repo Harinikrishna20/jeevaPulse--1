@@ -1,6 +1,7 @@
 const { DonorProfile } = require("../models/DonorProfile");
 const { DonorResponse } = require("../models/DonorResponse");
 const { BloodRequest } = require("../models/BloodRequest");
+const { User } = require("../models/User");
 const { createUserNotifications, notifyAfterAction } = require("../services/notification-service");
 const AppError = require("../utils/app-error");
 
@@ -26,6 +27,7 @@ function serializeDonorProfile(user, profile) {
     profile: {
       availability: profile.availability,
       shareContactOnResponse: profile.shareContactOnResponse,
+      shareInMatchDirectory: profile.shareInMatchDirectory,
       lastDonationAt: profile.lastDonationAt || null,
       updatedAt: profile.updatedAt,
     },
@@ -40,7 +42,7 @@ async function getMyProfile(request, response) {
 async function updateMyProfile(request, response) {
   const updates = {};
   const unset = {};
-  for (const field of ["availability", "shareContactOnResponse"]) {
+  for (const field of ["availability", "shareContactOnResponse", "shareInMatchDirectory"]) {
     if (request.body[field] !== undefined) {
       updates[field] = request.body[field];
     }
@@ -59,7 +61,10 @@ async function updateMyProfile(request, response) {
   }
 
   if (Object.keys(updates).length === 0 && Object.keys(unset).length === 0) {
-    throw new AppError(400, "Provide at least one donor profile field to update");
+    const userFields = ["bloodGroup", "phone", "city"];
+    if (!userFields.some((field) => request.body[field] !== undefined)) {
+      throw new AppError(400, "Provide at least one donation profile field to update");
+    }
   }
 
   const updateDocument = {};
@@ -70,12 +75,26 @@ async function updateMyProfile(request, response) {
     updateDocument.$unset = unset;
   }
 
-  const profile = await DonorProfile.findOneAndUpdate(
-    { user: request.user._id },
-    updateDocument,
-    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
-  );
-  return response.json(serializeDonorProfile(request.user, profile));
+  const userUpdates = {};
+  for (const field of ["bloodGroup", "phone", "city"]) {
+    if (request.body[field] !== undefined) {
+      userUpdates[field] = request.body[field];
+    }
+  }
+  const [profile, user] = await Promise.all([
+    DonorProfile.findOneAndUpdate(
+      { user: request.user._id },
+      updateDocument,
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    ),
+    Object.keys(userUpdates).length > 0
+      ? User.findByIdAndUpdate(request.user._id, { $set: userUpdates }, { new: true, runValidators: true })
+      : Promise.resolve(request.user),
+  ]);
+  if (!user) {
+    throw new AppError(404, "Account not found");
+  }
+  return response.json(serializeDonorProfile(user, profile));
 }
 
 async function getMyResponses(request, response) {
@@ -105,7 +124,14 @@ async function createResponse(request, response) {
   if (!bloodRequest) {
     throw new AppError(404, "Blood request not found");
   }
-  if (!["open", "in_progress"].includes(bloodRequest.status)) {
+  if (bloodRequest.requester?.toString() === request.user._id.toString()) {
+    throw new AppError(403, "You cannot respond as a donor to your own blood request");
+  }
+  if (
+    !["open", "in_progress"].includes(bloodRequest.status)
+    || bloodRequest.hospitalVerificationStatus !== "verified"
+    || !["verified", "donor_response_received", "blood_arranged"].includes(bloodRequest.workflowStatus)
+  ) {
     throw new AppError(409, "This blood request is no longer accepting responses");
   }
 
@@ -124,6 +150,10 @@ async function createResponse(request, response) {
     }
     existingResponse.status = "interested";
     await existingResponse.save();
+    await BloodRequest.updateOne(
+      { _id: bloodRequest._id, status: "open", workflowStatus: "verified" },
+      { $set: { status: "in_progress", workflowStatus: "donor_response_received" } },
+    );
     const notificationWarning = await notifyAfterAction(() => createUserNotifications({
       recipientIds: [bloodRequest.requester],
       actorId: request.user._id,
@@ -145,6 +175,10 @@ async function createResponse(request, response) {
     donor: request.user._id,
     status: "interested",
   });
+  await BloodRequest.updateOne(
+    { _id: bloodRequest._id, status: "open", workflowStatus: "verified" },
+    { $set: { status: "in_progress", workflowStatus: "donor_response_received" } },
+  );
   const notificationWarning = await notifyAfterAction(() => createUserNotifications({
     recipientIds: [bloodRequest.requester],
     actorId: request.user._id,

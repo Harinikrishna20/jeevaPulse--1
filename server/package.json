@@ -12,6 +12,7 @@
     "demo-data:seed": "node scripts/manage-demo-data.js seed",
     "demo-data:counts": "node scripts/manage-demo-data.js counts",
     "demo-data:reset": "node scripts/manage-demo-data.js reset",
+    "migrate:unified-users": "node scripts/migrate-unified-users.js",
     "test": "node --test"
   },
   "dependencies": {
@@ -21,9 +22,11 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
     "express-validator": "^7.2.1",
+    "google-auth-library": "^11.4.1",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
     "nodemailer": "^10.6.7"
   }
 }

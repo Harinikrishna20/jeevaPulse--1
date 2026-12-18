@@ -32,9 +32,9 @@ export function getErrorMessage(error, fallback) {
   return error.response?.data?.error || fallback;
 }
 
-export function FormPage({ eyebrow, title, description, children, footer }) {
+export function FormPage({ eyebrow, title, description, children, footer, className = "" }) {
   return (
-    <main className="account-page">
+    <main className={`account-page ${className}`.trim()}>
       <section className="account-card">
         <div className="account-card-heading">
           <span className="section-kicker">{eyebrow}</span>

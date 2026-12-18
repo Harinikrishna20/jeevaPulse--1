@@ -59,6 +59,9 @@ router.patch("/me", authenticate, [
     .withMessage("Enter a valid phone number"),
   body("city").optional({ values: "falsy" }).isString().trim().isLength({ min: 1, max: 100 })
     .withMessage("City must be at most 100 characters"),
+  body("dateOfBirth").optional({ values: "falsy" }).isISO8601({ strict: true, strictSeparator: true }).toDate()
+    .custom((dateOfBirth) => dateOfBirth <= new Date())
+    .withMessage("Enter a valid date of birth that is not in the future"),
   body("bloodGroup").optional().isIn(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"])
     .withMessage("Choose a valid blood group"),
 ], validateRequest, updateProfile);

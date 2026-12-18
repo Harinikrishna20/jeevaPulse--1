@@ -444,7 +444,7 @@ function InventoryCard({ item, canManage, onChanged }) {
           {transactions.length === 0 ? <span>No transactions yet.</span> : transactions.map((transaction) => (
             <div key={transaction.id}>
               <strong>{transaction.type.replaceAll("_", " ")} · {transaction.quantity} units</strong>
-              <span>{transaction.actor?.name || "Organization staff"} · {new Date(transaction.createdAt).toLocaleString()}</span>
+              <span>{transaction.actor?.name ? `${transaction.actor.name} · ` : ""}{new Date(transaction.createdAt).toLocaleString()}</span>
               {transaction.requestId && <small>Request: {transaction.requestId}</small>}
               {transaction.transferId && <small>Transfer: {transaction.transferId}</small>}
               {transaction.reference && <small>Reference: {transaction.reference}</small>}

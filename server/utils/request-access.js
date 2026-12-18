@@ -1,5 +1,6 @@
 function requestIsOwnedBy(user, request) {
-  return request.requester.toString() === user._id.toString();
+  return Boolean(request.requester)
+    && request.requester.toString() === user._id.toString();
 }
 
 function canUpdateRequestStatus(user, request, nextStatus) {
@@ -32,15 +33,18 @@ function canEscalateRequestPriority(user, request) {
   if (user.role === "admin") {
     return true;
   }
-  return ["requester", "hospital"].includes(user.role) && requestIsOwnedBy(user, request);
+  return ["user", "donor", "requester", "volunteer", "hospital"].includes(user.role)
+    && requestIsOwnedBy(user, request);
 }
 
 function canViewRequest(user, request, hasResponded) {
   if (user.role === "admin" || requestIsOwnedBy(user, request)) {
     return true;
   }
-  if (user.role === "donor" || user.role === "volunteer") {
-    return ["open", "in_progress"].includes(request.status) || hasResponded;
+  if (["user", "donor", "requester", "volunteer"].includes(user.role)) {
+    const requestVerified = request.hospitalVerificationStatus === "verified"
+      && ["verified", "donor_response_received", "blood_arranged"].includes(request.workflowStatus);
+    return (requestVerified && ["open", "in_progress"].includes(request.status)) || hasResponded;
   }
   return false;
 }

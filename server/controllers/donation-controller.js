@@ -8,6 +8,10 @@ function dateOnly(value) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function serializeDonorRecord(record) {
   return {
     id: record._id,
@@ -38,14 +42,25 @@ async function notifyOrganizationOfSubmission(record, donorId) {
   }));
 }
 
-async function listVerifiedOrganizations(_request, response) {
-  const organizations = await User.find({
+async function listVerifiedOrganizations(request, response) {
+  const filter = {
     role: { $in: ["hospital", "blood_bank"] },
     verificationStatus: "verified",
     isActive: true,
-  })
+  };
+  const searchTerm = typeof request.query.q === "string" ? request.query.q.trim() : "";
+  if (searchTerm) {
+    const prefix = { $regex: `^${escapeRegex(searchTerm)}`, $options: "i" };
+    filter.$or = [
+      { organizationName: prefix },
+      { city: prefix },
+    ];
+  }
+
+  const organizations = await User.find(filter)
     .select("organizationName role city isDemo")
     .sort({ organizationName: 1 })
+    .limit(20)
     .lean();
 
   return response.json({
@@ -60,7 +75,7 @@ async function listVerifiedOrganizations(_request, response) {
 }
 
 async function listMyDonationRecords(request, response) {
-  const records = await DonationRecord.find({ donor: request.user._id })
+  const records = await DonationRecord.find({ donor: request.user._id, isDemo: { $ne: true } })
     .populate("organization", "organizationName role city")
     .sort({ donationDate: -1, createdAt: -1 })
     .limit(100)
@@ -144,6 +159,7 @@ async function listOrganizationDonationRecords(request, response) {
   const records = await DonationRecord.find({
     organization: request.user._id,
     status: "pending",
+    isDemo: { $ne: true },
   })
     .populate("donor", "fullName")
     .sort({ donationDate: -1, createdAt: 1 })
@@ -153,7 +169,7 @@ async function listOrganizationDonationRecords(request, response) {
   return response.json({
     items: records.map((record) => ({
       id: record._id,
-      donorName: record.donor?.fullName || "Donor account unavailable",
+      donorName: record.donor?.fullName || null,
       donationDate: record.donationDate,
       referenceCode: record.referenceCode || null,
       createdAt: record.createdAt,
@@ -238,7 +254,7 @@ async function getDonationCertificate(request, response) {
       organizationName: record.organization?.organizationName || "Verified organization",
       donationDate: record.donationDate,
       verifiedAt: record.reviewedAt,
-      verifiedBy: record.reviewedBy?.fullName || "Authorized organization representative",
+      verifiedBy: record.reviewedBy?.fullName || null,
     },
   });
 }

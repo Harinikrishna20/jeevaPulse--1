@@ -2,10 +2,30 @@ const mongoose = require("mongoose");
 
 const auditActions = [
   "organization_verification",
+  "hospital_verification",
+  "hospital_staff_assignment",
+  "hospital_account_create",
+  "hospital_account_update",
+  "hospital_account_status",
   "request_status_change",
   "request_priority_escalation",
+  "request_hospital_assignment",
+  "hospital_document_upload",
+  "hospital_ai_analysis",
+  "blood_request_ai_analysis",
+  "hospital_verification_decision",
+  "hospital_additional_documents",
+  "admin_ai_chat",
 ];
-const resourceTypes = ["organization", "blood_request"];
+const resourceTypes = [
+  "organization",
+  "hospital",
+  "hospital_staff",
+  "blood_request",
+  "hospital_document",
+  "admin_ai_analysis",
+  "admin_ai_chat",
+];
 
 const adminAuditEventSchema = new mongoose.Schema({
   actor: {

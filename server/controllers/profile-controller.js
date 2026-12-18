@@ -12,15 +12,16 @@ const verificationResendCooldownMs = 10 * 60 * 1000;
 async function updateProfile(request, response) {
   const updates = {};
   const unset = {};
-  for (const field of ["fullName", "phone", "city"]) {
-    if (request.body[field] !== undefined) {
-      updates[field] = request.body[field];
+  for (const field of ["fullName", "phone", "city", "dateOfBirth"]) {
+    if (request.body[field] !== undefined && request.body[field] !== "") {
+      updates[field] = field === "dateOfBirth" ? new Date(request.body[field]) : request.body[field];
     }
   }
 
   if (request.body.bloodGroup !== undefined) {
-    if (request.user.role !== "donor" || (request.body.bloodGroup && !bloodGroups.includes(request.body.bloodGroup))) {
-      throw new AppError(400, "Only donors can update a valid blood group");
+    if (!["user", "donor", "requester", "volunteer"].includes(request.user.role)
+      || (request.body.bloodGroup && !bloodGroups.includes(request.body.bloodGroup))) {
+      throw new AppError(400, "Choose a valid blood group");
     }
     if (request.body.bloodGroup) {
       updates.bloodGroup = request.body.bloodGroup;

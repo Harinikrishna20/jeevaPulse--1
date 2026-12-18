@@ -5,6 +5,18 @@ import { FormMessage, getErrorMessage } from "../components/FormControls.jsx";
 
 const actionOptions = [
   ["organization_verification", "Organization verification"],
+  ["hospital_verification", "Hospital verification"],
+  ["hospital_verification_decision", "Hospital verification decision"],
+  ["hospital_additional_documents", "Additional hospital documents requested"],
+  ["hospital_document_upload", "Hospital document uploaded"],
+  ["hospital_ai_analysis", "Hospital AI analysis"],
+  ["blood_request_ai_analysis", "Blood request AI analysis"],
+  ["admin_ai_chat", "AI admin chat query"],
+  ["hospital_account_status", "Hospital account status"],
+  ["hospital_account_create", "Hospital account created"],
+  ["hospital_account_update", "Hospital account updated"],
+  ["hospital_staff_assignment", "Hospital staff assignment"],
+  ["request_hospital_assignment", "Blood request hospital assignment"],
   ["request_status_change", "Request status change"],
   ["request_priority_escalation", "Request priority escalation"],
 ];
@@ -121,7 +133,23 @@ function changeDescription(event) {
   if (event.action === "request_status_change") {
     return `Request status: ${from.replace("_", " ")} → ${event.toValue.replace("_", " ")}`;
   }
-  return `Request priority: ${from} → ${event.toValue}`;
+  if (event.action === "hospital_verification_decision" || event.action === "hospital_additional_documents") {
+    return `Hospital decision: ${event.fromValue || "pending"} → ${event.toValue}`;
+  }
+  if (event.action === "hospital_document_upload") {
+    return `Hospital document uploaded (${event.toValue})`;
+  }
+  if (event.action === "hospital_ai_analysis" || event.action === "blood_request_ai_analysis") {
+    return `${event.action.replaceAll("_", " ")}: ${event.toValue}`;
+  }
+  if (event.action === "admin_ai_chat") {
+    return `AI assistant query: ${event.toValue}`;
+  }
+  if (event.action === "request_priority_escalation") {
+    return `Request priority: ${from} → ${event.toValue}`;
+  }
+  const label = actionOptions.find(([value]) => value === event.action)?.[1] || event.action;
+  return `${label}: ${from} → ${event.toValue}`;
 }
 
 export default AdminAuditLogPage;

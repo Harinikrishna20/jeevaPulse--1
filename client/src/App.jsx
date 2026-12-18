@@ -3,23 +3,34 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-r
 import { FormMessage, FormPage } from "./components/FormControls.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
 import api from "./services/api.js";
+import HomePage from "./pages/HomePage.jsx";
+import HospitalStaffPage from "./pages/HospitalStaffPage.jsx";
 import AdminDemandForecastPage from "./pages/AdminDemandForecastPage.jsx";
 import AdminAuditLogPage from "./pages/AdminAuditLogPage.jsx";
 import AdminDemoDataPage from "./pages/AdminDemoDataPage.jsx";
 import AdminAnalyticsPage from "./pages/AdminAnalyticsPage.jsx";
 import AdminOrganizationsPage from "./pages/AdminOrganizationsPage.jsx";
+import AdminHospitalsPage from "./pages/AdminHospitalsPage.jsx";
+import AdminAIIntelligencePage from "./pages/AdminAIIntelligencePage.jsx";
+import AdminDashboardPage from "./pages/AdminDashboardPage.jsx";
+import AdminUsersPage from "./pages/AdminUsersPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
+import CompleteProfilePage from "./pages/CompleteProfilePage.jsx";
 import DonationCertificatePage from "./pages/DonationCertificatePage.jsx";
 import DonationsPage from "./pages/DonationsPage.jsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
 import InventoryPage from "./pages/InventoryPage.jsx";
+import { HospitalDetailsPage, HospitalsDirectoryPage } from "./pages/HospitalsPage.jsx";
 import NotificationsPage from "./pages/NotificationsPage.jsx";
 import TransfersPage from "./pages/TransfersPage.jsx";
 import VerifyEmailNotificationsPage from "./pages/VerifyEmailNotificationsPage.jsx";
 import VolunteerOffersPage from "./pages/VolunteerOffersPage.jsx";
 import BloodRequestCreatePage from "./pages/BloodRequestCreatePage.jsx";
+import GuestBloodRequestPage from "./pages/GuestBloodRequestPage.jsx";
+import GuestRequestTrackingPage from "./pages/GuestRequestTrackingPage.jsx";
 import BloodRequestDetailPage from "./pages/BloodRequestDetailPage.jsx";
 import BloodRequestListPage from "./pages/BloodRequestListPage.jsx";
+import DonorSearchPage from "./pages/DonorSearchPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import DonorProfilePage from "./pages/DonorProfilePage.jsx";
 import MyResponsesPage from "./pages/MyResponsesPage.jsx";
@@ -29,7 +40,16 @@ import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
 
 function App() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const isHome = location.pathname === "/";
+  const donorActionPath = getDonorActionPath(user);
+  const canUseCommonWorkflows = user && ["user", "donor", "requester", "volunteer"].includes(user.role);
   const [logoutMessage, setLogoutMessage] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.search]);
 
   async function handleLogout() {
     setLogoutMessage("");
@@ -41,26 +61,65 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
+    <div className={`app-shell${isHome ? " jp-app-shell" : ""}`}>
+      <header className={`topbar${isHome ? " jp-site-header" : ""}`}>
         <Link className="brand" to="/" aria-label="JeevaPulse home">
           <BrandMark />
           <span>Jeeva<span className="brand-accent">Pulse</span></span>
         </Link>
-        <nav className="top-nav" aria-label="Main navigation">
+        <button
+          className={isHome ? "jp-menu-toggle" : "ui-menu-toggle"}
+          type="button"
+          aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="main-navigation"
+          onClick={() => setMobileMenuOpen((open) => !open)}
+        >
+          <span />
+          <span />
+          <span />
+        </button>
+        <nav
+          className={`top-nav${isHome ? " jp-site-nav" : " ui-mobile-nav"}${mobileMenuOpen ? " is-open" : ""}`}
+          id="main-navigation"
+          aria-label="Main navigation"
+        >
           <Link to="/">Home</Link>
+          {isHome && !user && (
+            <>
+              <Link to={user ? "/donor-profile" : "/register"}>Donate blood</Link>
+              <Link to={canUseCommonWorkflows ? "/requests/new" : donorActionPath}>Find donors</Link>
+              <Link to="/requests">Blood requests</Link>
+              <Link to="/hospitals">Hospitals</Link>
+              <Link to="/#about">About us</Link>
+            </>
+          )}
           {user ? (
             <>
-              <Link to="/dashboard">Workspace</Link>
+              {canUseCommonWorkflows && <Link to="/dashboard">Dashboard</Link>}
+              {user.role === "admin" && <Link to="/admin/dashboard">Admin dashboard</Link>}
+              {canUseCommonWorkflows && (
+                <>
+                  <Link to="/donor-profile">Donate blood</Link>
+                  <Link to="/requests/new">Request blood</Link>
+                  <Link to="/requests">Find blood requests</Link>
+                  <Link to="/dashboard#activities">My activities</Link>
+                </>
+              )}
+              {canUseCommonWorkflows && <Link to="/hospitals">Hospital directory</Link>}
+              {user.hospitalStaff && <Link to="/hospital-staff">Hospital portal</Link>}
               <NotificationNavLink />
-              {(user.role === "donor"
+              {(canUseCommonWorkflows
                 || (["hospital", "blood_bank"].includes(user.role) && user.verificationStatus === "verified"))
-                && <Link to="/donations">Donations</Link>}
-              {(["donor", "volunteer", "requester", "admin"].includes(user.role)
+                && <Link to="/donations">{canUseCommonWorkflows ? "My donations" : "Donations"}</Link>}
+              {((!canUseCommonWorkflows && ["user", "donor", "volunteer", "requester", "admin"].includes(user.role))
                 || (user.role === "hospital" && user.verificationStatus === "verified"))
                 && <Link to="/requests">Requests</Link>}
               {user.role === "volunteer" && <Link to="/volunteer-offers">My offers</Link>}
               {user.role === "admin" && <Link to="/admin/organizations">Organization review</Link>}
+              {user.role === "admin" && <Link to="/admin/hospitals">Hospital review</Link>}
+              {user.role === "admin" && <Link to="/admin/ai">AI Intelligence</Link>}
+              {user.role === "admin" && <Link to="/admin/users">User accounts</Link>}
               {user.role === "admin" && <Link to="/admin/demand-forecast">Demand outlook</Link>}
               {user.role === "admin" && <Link to="/admin/audit-log">Audit history</Link>}
               {user.role === "admin" && <Link to="/admin/analytics">Analytics</Link>}
@@ -71,57 +130,128 @@ function App() {
               {(["hospital", "blood_bank"].includes(user.role) && user.verificationStatus === "verified")
                 && <Link to="/transfers">Transfers</Link>}
               {user.role === "donor" && <Link to="/donor-profile">Availability</Link>}
-              <Link to="/profile">Profile</Link>
-              <button className="nav-logout" type="button" onClick={handleLogout}>Sign out</button>
+              {typeof user.fullName === "string" && user.fullName.trim() && (
+                <span className="nav-account-name">{user.fullName}</span>
+              )}
+              <Link to="/profile">My profile</Link>
+              <button className="nav-logout" type="button" onClick={handleLogout}>Log out</button>
             </>
           ) : (
             <>
-              <Link to="/login">Sign in</Link>
-              <Link className="nav-cta" to="/register">Create account <span aria-hidden="true">↗</span></Link>
+              <Link className={isHome ? "jp-nav-login" : ""} to="/login">Sign in</Link>
+              <Link className="nav-cta" to="/register">
+                Create account <span aria-hidden="true">↗</span>
+              </Link>
             </>
           )}
+          <Link className={isHome ? "jp-nav-emergency" : "nav-cta"} to="/requests/quick">
+            Emergency request <span aria-hidden="true">↗</span>
+          </Link>
         </nav>
       </header>
       {logoutMessage && <div className="logout-notice" role="status">{logoutMessage}</div>}
 
       <Routes>
-        <Route path="/" element={<HomePage />} />
+        <Route path="/" element={<HomePage requestDestination={donorActionPath} userRole={user?.role} />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/complete-profile" element={<ProtectedRoute roles={["user", "donor", "requester", "volunteer"]}><CompleteProfilePage /></ProtectedRoute>} />
+        <Route path="/requests/quick" element={<GuestBloodRequestPage />} />
+        <Route path="/requests/track" element={<GuestRequestTrackingPage />} />
+        <Route path="/hospitals" element={<HospitalsDirectoryPage />} />
+        <Route path="/hospitals/:id" element={<HospitalDetailsPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/verify-email-notifications" element={<VerifyEmailNotificationsPage />} />
-        <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+        <Route
+          path="/dashboard"
+          element={<ProtectedRoute roles={["user", "donor", "requester", "volunteer"]}><DashboardPage /></ProtectedRoute>}
+        />
+        <Route path="/hospital-staff" element={<ProtectedRoute roles={["hospital", "blood_bank"]}><HospitalStaffPage /></ProtectedRoute>} />
+        <Route path="/admin/dashboard" element={<ProtectedRoute roles={["admin"]}><AdminDashboardPage /></ProtectedRoute>} />
+        <Route path="/admin/users" element={<ProtectedRoute roles={["admin"]}><AdminUsersPage /></ProtectedRoute>} />
+        <Route path="/admin/hospitals" element={<ProtectedRoute roles={["admin"]}><AdminHospitalsPage /></ProtectedRoute>} />
+        <Route path="/admin/ai" element={<ProtectedRoute roles={["admin"]}><AdminAIIntelligencePage /></ProtectedRoute>} />
         <Route path="/admin/organizations" element={<ProtectedRoute roles={["admin"]}><AdminOrganizationsPage /></ProtectedRoute>} />
         <Route path="/admin/demand-forecast" element={<ProtectedRoute roles={["admin"]}><AdminDemandForecastPage /></ProtectedRoute>} />
         <Route path="/admin/audit-log" element={<ProtectedRoute roles={["admin"]}><AdminAuditLogPage /></ProtectedRoute>} />
         <Route path="/admin/demo-data" element={<ProtectedRoute roles={["admin"]}><AdminDemoDataPage /></ProtectedRoute>} />
         <Route path="/admin/analytics" element={<ProtectedRoute roles={["admin"]}><AdminAnalyticsPage /></ProtectedRoute>} />
-        <Route path="/donations" element={<ProtectedRoute roles={["donor", "hospital", "blood_bank"]}><DonationsPage /></ProtectedRoute>} />
-        <Route path="/donations/:id/certificate" element={<ProtectedRoute roles={["donor"]}><DonationCertificatePage /></ProtectedRoute>} />
+        <Route path="/donations" element={<ProtectedRoute roles={["user", "donor", "hospital", "blood_bank"]}><DonationsPage /></ProtectedRoute>} />
+        <Route path="/donations/:id/certificate" element={<ProtectedRoute roles={["user", "donor"]}><DonationCertificatePage /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-        <Route path="/requests" element={<ProtectedRoute roles={["donor", "volunteer", "requester", "hospital", "admin"]}><BloodRequestListPage /></ProtectedRoute>} />
-        <Route path="/requests/new" element={<ProtectedRoute roles={["requester", "hospital"]}><BloodRequestCreatePage /></ProtectedRoute>} />
-        <Route path="/requests/:id" element={<ProtectedRoute roles={["donor", "volunteer", "requester", "hospital", "admin"]}><BloodRequestDetailPage /></ProtectedRoute>} />
+        <Route path="/requests" element={<ProtectedRoute roles={["user", "donor", "volunteer", "requester", "hospital", "admin"]}><BloodRequestListPage /></ProtectedRoute>} />
+        <Route path="/requests/new" element={<ProtectedRoute roles={["user", "requester", "hospital"]}><BloodRequestCreatePage /></ProtectedRoute>} />
+        <Route path="/requests/:id/donors" element={<ProtectedRoute roles={["user", "donor", "requester"]}><DonorSearchPage /></ProtectedRoute>} />
+        <Route path="/requests/:id" element={<ProtectedRoute roles={["user", "donor", "volunteer", "requester", "hospital", "admin"]}><BloodRequestDetailPage /></ProtectedRoute>} />
         <Route path="/volunteer-offers" element={<ProtectedRoute roles={["volunteer"]}><VolunteerOffersPage /></ProtectedRoute>} />
-        <Route path="/donor-profile" element={<ProtectedRoute roles={["donor"]}><DonorProfilePage /></ProtectedRoute>} />
-        <Route path="/my-responses" element={<ProtectedRoute roles={["donor"]}><MyResponsesPage /></ProtectedRoute>} />
+        <Route path="/donor-profile" element={<ProtectedRoute roles={["user", "donor"]}><DonorProfilePage /></ProtectedRoute>} />
+        <Route path="/my-responses" element={<ProtectedRoute roles={["user", "donor"]}><MyResponsesPage /></ProtectedRoute>} />
         <Route path="/inventory" element={<ProtectedRoute roles={["hospital", "blood_bank", "admin"]}><InventoryPage /></ProtectedRoute>} />
         <Route path="/transfers" element={<ProtectedRoute roles={["hospital", "blood_bank"]}><TransfersPage /></ProtectedRoute>} />
         <Route path="*" element={<FormPage eyebrow="NOT FOUND" title="This page isn't here" description="The link may be incorrect or the page may have moved." footer={<Link to="/">Return home</Link>} />} />
       </Routes>
 
-      <footer className="footer">
-        <Link className="brand footer-brand" to="/">
-          <BrandMark />
-          <span>Jeeva<span className="brand-accent">Pulse</span></span>
-        </Link>
-        <p>Built around care, trust and community.</p>
-        <span className="footer-legal">Healthcare professionals make all clinical decisions.</span>
-      </footer>
+      {isHome ? (
+        <footer className="jp-home-footer">
+          <div className="jp-footer-main">
+            <div className="jp-footer-brand-block">
+              <Link className="brand footer-brand" to="/">
+                <BrandMark />
+                <span>Jeeva<span className="brand-accent">Pulse</span></span>
+              </Link>
+              <p>A shared space for responsible blood coordination—built around care, trust, and community.</p>
+            </div>
+            <div className="jp-footer-column">
+              <h2>Explore</h2>
+              <Link to="/#mission">Our mission</Link>
+              <Link to="/#donor-network">Donor network</Link>
+              <Link to="/hospitals">Hospital directory</Link>
+              <Link to="/#about">How it works</Link>
+            </div>
+            <div className="jp-footer-column">
+              <h2>Get involved</h2>
+              <Link to="/register">Create an account</Link>
+              <Link to="/requests">Blood requests</Link>
+              <Link to="/requests/quick">Request blood</Link>
+              <Link to="/login">Sign in</Link>
+            </div>
+            <p className="jp-footer-disclaimer">
+              JeevaPulse supports coordination only. Healthcare professionals make all clinical decisions.
+            </p>
+          </div>
+          <div className="jp-footer-bottom">
+            <span>Made with care. Driven by humanity. Powered by JeevaPulse.</span>
+            <span>One Donation. One Connection. One More Life.</span>
+          </div>
+        </footer>
+      ) : (
+        <footer className="footer">
+          <Link className="brand footer-brand" to="/">
+            <BrandMark />
+            <span>Jeeva<span className="brand-accent">Pulse</span></span>
+          </Link>
+          <p>Built around care, trust and community.</p>
+          <span className="footer-legal">Healthcare professionals make all clinical decisions.</span>
+        </footer>
+      )}
     </div>
   );
+}
+
+function getDonorActionPath(user) {
+  if (!user) {
+    return "/requests/quick";
+  }
+  if (["user", "donor", "requester", "volunteer"].includes(user.role)
+    || (user.role === "hospital" && user.verificationStatus === "verified")) {
+    return "/requests/new";
+  }
+  if (user.role === "admin") {
+    return "/requests";
+  }
+  return "/dashboard";
 }
 
 function NotificationNavLink() {
@@ -204,12 +334,17 @@ function ProtectedRoute({ children, roles }) {
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
+  if (user.role === "user" && !user.dateOfBirth && location.pathname !== "/complete-profile") {
+    return <Navigate to="/complete-profile" replace state={{ returnTo: location }} />;
+  }
   const roleDenied = roles && !roles.includes(user.role);
+  const commonUserAccess = ["user", "donor", "requester", "volunteer"].includes(user.role)
+    && roles?.some((role) => ["user", "donor", "requester"].includes(role));
   const verificationRequired = roles
     && ["hospital", "blood_bank"].includes(user.role)
     && roles.includes(user.role)
     && user.verificationStatus !== "verified";
-  if (roleDenied || verificationRequired) {
+  if ((roleDenied && !commonUserAccess) || verificationRequired) {
     return (
       <FormPage
         eyebrow="ACCESS RESTRICTED"
@@ -222,131 +357,6 @@ function ProtectedRoute({ children, roles }) {
     );
   }
   return children;
-}
-
-function HomePage() {
-  const [serviceStatus, setServiceStatus] = useState({
-    loading: true,
-    api: null,
-    database: null,
-  });
-
-  useEffect(() => {
-    let active = true;
-    api.get("/health")
-      .then(({ data }) => {
-        if (active) {
-          setServiceStatus({
-            loading: false,
-            api: data.status,
-            database: data.database.status,
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setServiceStatus({ loading: false, api: "unreachable", database: "unknown" });
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const databaseMessage = {
-    connected: "MongoDB connected",
-    disconnected: "MongoDB not connected",
-    unknown: "Database status unavailable",
-  }[serviceStatus.database];
-
-  return (
-    <main>
-      <section className="hero" id="mission">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="eyebrow-dot" /> COORDINATION THAT CONNECTS</div>
-          <h1>When every moment matters, <span>connection saves lives.</span></h1>
-          <p className="hero-description">
-            JeevaPulse is being built to bring donors, hospitals and blood banks
-            together—so communities can coordinate blood availability with clarity
-            and care.
-          </p>
-          <div className="hero-actions">
-            <Link className="button button-primary" to="/register">Join the community <span aria-hidden="true">↗</span></Link>
-            <a className="button button-secondary" href="#setup">View live system status</a>
-          </div>
-          <div className="trust-note">
-            <span className="shield-icon" aria-hidden="true">✓</span>
-            Designed with privacy and professional oversight in mind
-          </div>
-        </div>
-
-        <div className="hero-visual" aria-label="Illustration of connected care">
-          <div className="orbit orbit-outer" />
-          <div className="orbit orbit-inner" />
-          <div className="visual-glow" />
-          <div className="pulse-ring pulse-ring-one" />
-          <div className="pulse-ring pulse-ring-two" />
-          <div className="heart-card">
-            <svg viewBox="0 0 128 128" role="presentation" aria-hidden="true">
-              <path d="M64 108S19 81 19 47c0-15 11-27 26-27 9 0 16 5 19 13 4-8 11-13 20-13 15 0 26 12 26 27 0 34-46 61-46 61Z" />
-              <path className="heart-pulse" d="M31 62h21l8-16 12 34 9-18h17" />
-            </svg>
-          </div>
-          <div className="floating-label label-donor"><span className="label-icon">+</span><span><b>People first</b><small>Community powered</small></span></div>
-          <div className="floating-label label-care"><span className="care-dot" /><span><b>Care, coordinated</b><small>Built for collaboration</small></span></div>
-          <div className="visual-caption">ONE COMMUNITY. <strong>CONNECTED CARE.</strong></div>
-        </div>
-      </section>
-
-      <section className="mission-strip" id="platform">
-        <div className="mission-heading">
-          <span className="section-kicker">THE VISION</span>
-          <h2>Making the right connection, at the right time.</h2>
-        </div>
-        <p>
-          A shared starting point for responsible blood coordination. The platform
-          is being developed in stages, with verified information and qualified
-          healthcare professionals at the center of every clinical decision.
-        </p>
-        <div className="mission-stamp" aria-hidden="true">
-          <span>CARE</span><span className="stamp-heart">♥</span><span>TOGETHER</span>
-        </div>
-      </section>
-
-      <section className="status-section" id="setup">
-        <div>
-          <span className="section-kicker">DEVELOPMENT FOUNDATION</span>
-          <h2>Live project status</h2>
-          <p>The indicators below come from the running API. They are not sample operational data.</p>
-        </div>
-        <div className="status-cards" aria-live="polite">
-          <StatusCard
-            label="Express API"
-            value={serviceStatus.loading ? "Checking…" : serviceStatus.api === "ok" ? "Online" : "Unavailable"}
-            state={serviceStatus.loading ? "loading" : serviceStatus.api === "ok" ? "online" : "offline"}
-          />
-          <StatusCard
-            label="MongoDB"
-            value={serviceStatus.loading ? "Checking…" : databaseMessage}
-            state={serviceStatus.loading ? "loading" : serviceStatus.database === "connected" ? "online" : "offline"}
-          />
-        </div>
-      </section>
-    </main>
-  );
-}
-
-function StatusCard({ label, value, state }) {
-  return (
-    <article className="status-card">
-      <span className={`status-indicator ${state}`} aria-hidden="true" />
-      <div>
-        <span className="status-label">{label}</span>
-        <strong>{value}</strong>
-      </div>
-    </article>
-  );
 }
 
 function BrandMark() {

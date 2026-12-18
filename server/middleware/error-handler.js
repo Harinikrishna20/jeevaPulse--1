@@ -1,4 +1,10 @@
 function errorHandler(error, _request, response, _next) {
+  if (error.code === "LIMIT_FILE_SIZE" || error.code === "LIMIT_FILE_COUNT") {
+    return response.status(413).json({ error: "Upload up to 3 documents, each 5 MB or smaller" });
+  }
+  if (error.code === "LIMIT_UNEXPECTED_FILE" || error.code === "LIMIT_FIELD_COUNT") {
+    return response.status(400).json({ error: "Upload documents using the documents field only" });
+  }
   if (error.type === "entity.parse.failed") {
     return response.status(400).json({ error: "Request body contains invalid JSON" });
   }

@@ -38,6 +38,7 @@ async function createUserNotifications({
       {
         $setOnInsert: {
           recipient: recipientId,
+          actor: actor || null,
           type,
           title,
           message,

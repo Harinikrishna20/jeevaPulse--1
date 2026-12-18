@@ -1,5 +1,12 @@
 function canAccessRoles(user, allowedRoles) {
-  if (!user || !allowedRoles.includes(user.role)) {
+  if (!user) {
+    return false;
+  }
+
+  const commonUserRoles = ["user", "donor", "requester", "volunteer"];
+  const hasCommonUserAccess = commonUserRoles.includes(user.role)
+    && allowedRoles.some((role) => ["user", "donor", "requester"].includes(role));
+  if (!allowedRoles.includes(user.role) && !hasCommonUserAccess) {
     return false;
   }
 

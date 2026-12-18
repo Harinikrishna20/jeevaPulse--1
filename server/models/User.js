@@ -1,7 +1,7 @@
 const bcrypt = require("bcryptjs");
 const mongoose = require("mongoose");
 
-const roles = ["donor", "requester", "hospital", "blood_bank", "volunteer", "admin"];
+const roles = ["user", "donor", "requester", "hospital", "blood_bank", "volunteer", "admin"];
 const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 const userSchema = new mongoose.Schema({
@@ -20,6 +20,17 @@ const userSchema = new mongoose.Schema({
     trim: true,
     maxlength: 254,
     match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+  },
+  dateOfBirth: {
+    type: Date,
+    validate: {
+      validator: (dateOfBirth) => !dateOfBirth || dateOfBirth <= new Date(),
+      message: "Date of birth cannot be in the future",
+    },
+  },
+  googleId: {
+    type: String,
+    select: false,
   },
   passwordHash: {
     type: String,
@@ -111,6 +122,7 @@ const userSchema = new mongoose.Schema({
       delete record.emailNotificationsVerificationExpiresAt;
       delete record.emailNotificationsVerificationSentAt;
       delete record.passwordHash;
+      delete record.googleId;
       delete record.passwordResetTokenHash;
       delete record.passwordResetExpiresAt;
       delete record.tokenVersion;
@@ -123,6 +135,10 @@ const userSchema = new mongoose.Schema({
 userSchema.methods.comparePassword = function comparePassword(password) {
   return bcrypt.compare(password, this.passwordHash);
 };
+
+userSchema.index({ role: 1, verificationStatus: 1, isActive: 1, organizationName: 1 });
+userSchema.index({ role: 1, verificationStatus: 1, isActive: 1, city: 1 });
+userSchema.index({ googleId: 1 }, { unique: true, sparse: true, name: "google_id_unique" });
 
 const User = mongoose.model("User", userSchema);
 

@@ -20,6 +20,15 @@ test("administrator audit events validate supported actions and omit free-form d
 
   await event.validate();
   assert.equal(event.reason, undefined);
+  const assignmentEvent = new AdminAuditEvent({
+    actor: actorId,
+    action: "request_hospital_assignment",
+    resourceType: "blood_request",
+    resourceId,
+    fromValue: "unassigned",
+    toValue: "507f1f77bcf86cd799439013",
+  });
+  await assignmentEvent.validate();
   event.action = "unknown_action";
   await assert.rejects(event.validate(), (error) => Boolean(error.errors.action));
 });

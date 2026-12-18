@@ -1,5 +1,5 @@
 const express = require("express");
-const { body, param } = require("express-validator");
+const { body, param, query } = require("express-validator");
 const {
   createDonationRecord,
   getDonationCertificate,
@@ -19,6 +19,9 @@ router.get(
   "/organizations",
   authenticate,
   authorizeRoles("donor"),
+  query("q").optional().isString().trim().isLength({ max: 80 })
+    .withMessage("Organization search must be 80 characters or fewer"),
+  validateRequest,
   listVerifiedOrganizations,
 );
 

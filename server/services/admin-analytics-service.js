@@ -122,6 +122,34 @@ function dateAggregate(model, match, dateField, start, endExclusive) {
   ]);
 }
 
+function donorProfileCountPipeline(scope, userCollection, availability) {
+  const accountDemoFilter = scope === "demo"
+    ? { "account.isDemo": true }
+    : scope === "real"
+      ? { "account.isDemo": { $ne: true } }
+      : {};
+  return [
+    { $match: scopeFilter(scope, availability ? { availability } : {}) },
+    {
+      $lookup: {
+        from: userCollection,
+        localField: "user",
+        foreignField: "_id",
+        as: "account",
+      },
+    },
+    { $unwind: "$account" },
+    {
+      $match: {
+        ...accountDemoFilter,
+        "account.role": { $in: ["user", "donor", "requester", "volunteer"] },
+        "account.isActive": true,
+      },
+    },
+    { $count: "count" },
+  ];
+}
+
 function scopedRangeFilter(scope, start, endExclusive, dateField = "createdAt") {
   return scopeFilter(scope, { [dateField]: { $gte: start, $lt: endExclusive } });
 }
@@ -138,7 +166,7 @@ function activityItem(category, description, timestamp, resourceType, resourceId
   };
 }
 
-async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "all" } = {}, now = new Date()) {
+async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "real" } = {}, now = new Date()) {
   if (!["all", "real", "demo"].includes(scope)) {
     throw new AppError(400, "Choose a valid analytics data scope.");
   }
@@ -148,7 +176,7 @@ async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "a
   const dateFilter = (dateField) => scopedRangeFilter(scope, window.start, window.endExclusive, dateField);
   const requestDateFilter = { ...dateFilter("createdAt") };
   const emergencyDateFilter = { ...requestDateFilter, priority: "emergency" };
-  const donorDateFilter = { ...dateFilter("createdAt"), role: "donor" };
+  const donorDateFilter = dateFilter("createdAt");
   const donationDateFilter = { ...dateFilter("donationDate"), status: "verified" };
 
   const [
@@ -189,9 +217,9 @@ async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "a
     recentNotifications,
     recentAudit,
   ] = await Promise.all([
-    User.countDocuments(scopeFilter(scope, { role: "donor" })),
-    User.countDocuments(scopeFilter(scope, { role: "donor", isActive: true })),
-    DonorProfile.countDocuments(scopeFilter(scope, { availability: "available" })),
+    DonorProfile.countDocuments(scopeFilter(scope)),
+    DonorProfile.aggregate(donorProfileCountPipeline(scope, User.collection.name)),
+    DonorProfile.aggregate(donorProfileCountPipeline(scope, User.collection.name, "available")),
     BloodRequest.countDocuments(scopeFilter(scope)),
     BloodRequest.countDocuments(scopeFilter(scope, activeRequest)),
     BloodRequest.countDocuments(scopeFilter(scope, { ...activeRequest, priority: "emergency" })),
@@ -203,13 +231,13 @@ async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "a
     User.countDocuments(scopeFilter(scope, { role: "blood_bank", isActive: true })),
     User.countDocuments(scopeFilter(scope, { role: "volunteer", isActive: true })),
     BloodInventory.countDocuments(scopeFilter(scope)),
-    User.countDocuments(donorDateFilter),
+    DonorProfile.countDocuments(donorDateFilter),
     BloodRequest.countDocuments(requestDateFilter),
     BloodRequest.countDocuments(emergencyDateFilter),
     DonorResponse.countDocuments(dateFilter("createdAt")),
     DonationRecord.countDocuments(donationDateFilter),
     VolunteerResponse.countDocuments(dateFilter("createdAt")),
-    dateAggregate(User, scopeFilter(scope, { role: "donor" }), "createdAt", window.start, window.endExclusive),
+    dateAggregate(DonorProfile, dateFilter("createdAt"), "createdAt", window.start, window.endExclusive),
     dateAggregate(BloodRequest, scopeFilter(scope), "createdAt", window.start, window.endExclusive),
     dateAggregate(BloodRequest, scopeFilter(scope, { priority: "emergency" }), "createdAt", window.start, window.endExclusive),
     dateAggregate(DonorResponse, scopeFilter(scope), "createdAt", window.start, window.endExclusive),
@@ -359,7 +387,7 @@ async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "a
     )),
     ...recentAudit.map((item) => activityItem(
       "administrator_action",
-      `${item.actor?.fullName || "An administrator"} changed ${item.resourceType} ${item.fromValue || "created"} → ${item.toValue}`,
+      `${item.actor?.fullName ? `${item.actor.fullName} changed` : "Administrative action changed"} ${item.resourceType} ${item.fromValue || "created"} → ${item.toValue}`,
       item.createdAt,
       item.resourceType,
       item.resourceId,
@@ -380,8 +408,8 @@ async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "a
     includesDemoData: scope !== "real",
     metrics: {
       totalDonors,
-      activeDonors,
-      availableDonors,
+      activeDonors: activeDonors[0]?.count || 0,
+      availableDonors: availableDonors[0]?.count || 0,
       totalRequests,
       pendingRequests,
       emergencyRequests,
@@ -411,6 +439,7 @@ async function getAdminAnalytics({ period = "7d", startDate, endDate, scope = "a
 
 module.exports = {
   buildDailySeries,
+  donorProfileCountPipeline,
   getAdminAnalytics,
   getAnalyticsWindow,
   parseDateOnly,

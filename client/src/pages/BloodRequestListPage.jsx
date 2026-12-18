@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import api from "../services/api.js";
 import { FormMessage, getErrorMessage } from "../components/FormControls.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -19,8 +19,25 @@ const priorities = [
 
 function BloodRequestListPage() {
   const { user } = useAuth();
-  const [filterInputs, setFilterInputs] = useState({ bloodGroup: "", component: "", priority: "", city: "", hospitalName: "", status: "" });
-  const [filters, setFilters] = useState({ bloodGroup: "", component: "", priority: "", city: "", hospitalName: "", status: "" });
+  const [searchParams] = useSearchParams();
+  const requestedBloodGroup = searchParams.get("bloodGroup");
+  const initialBloodGroup = bloodGroups.includes(requestedBloodGroup) ? requestedBloodGroup : "";
+  const [filterInputs, setFilterInputs] = useState(() => ({
+    bloodGroup: initialBloodGroup,
+    component: "",
+    priority: "",
+    city: "",
+    hospitalName: "",
+    status: "",
+  }));
+  const [filters, setFilters] = useState(() => ({
+    bloodGroup: initialBloodGroup,
+    component: "",
+    priority: "",
+    city: "",
+    hospitalName: "",
+    status: "",
+  }));
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalItems: 0 });
   const [page, setPage] = useState(1);
@@ -46,6 +63,13 @@ function BloodRequestListPage() {
       setLoading(false);
     }
   }, [page, filters]);
+
+  useEffect(() => {
+    const bloodGroup = bloodGroups.includes(requestedBloodGroup) ? requestedBloodGroup : "";
+    setFilterInputs((current) => current.bloodGroup === bloodGroup ? current : { ...current, bloodGroup });
+    setFilters((current) => current.bloodGroup === bloodGroup ? current : { ...current, bloodGroup });
+    setPage((current) => current === 1 ? current : 1);
+  }, [requestedBloodGroup]);
 
   useEffect(() => {
     loadRequests();
@@ -141,7 +165,8 @@ function BloodRequestListPage() {
                 <span>{item.quantity} unit{item.quantity === 1 ? "" : "s"}</span>
               </div>
               <div className="request-card-main">
-                <strong>{item.hospitalName || "Hospital details available to requester"}</strong>
+                <strong>{item.hospitalName || "Hospital not specified"}</strong>
+                {item.requesterName && <span>Requested by {item.requesterName}</span>}
                 <span>{item.city} · {componentLabel(item.component)}</span>
                 {item.isDemo && <span className="demo-record-badge">DEMO · Fictional request</span>}
               </div>

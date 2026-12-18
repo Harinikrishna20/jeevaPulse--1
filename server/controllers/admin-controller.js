@@ -1,4 +1,6 @@
 const { User } = require("../models/User");
+const { Hospital } = require("../models/Hospital");
+const { HospitalStaff } = require("../models/HospitalStaff");
 const { AdminAuditEvent } = require("../models/AdminAuditEvent");
 const { recordAdminAuditEvent } = require("../services/admin-audit-service");
 const { createUserNotifications, notifyAfterAction } = require("../services/notification-service");
@@ -107,6 +109,37 @@ async function updateOrganizationVerification(request, response) {
 
   if (!user) {
     throw new AppError(409, "Organization verification changed while you were reviewing it. Reload and try again.");
+  }
+
+  if (user.organizationName?.trim()) {
+    const hospital = await Hospital.findOneAndUpdate(
+      { legacyOrganization: user._id },
+      {
+        $set: { verificationStatus, isActive: user.isActive },
+        $setOnInsert: {
+          hospitalName: user.organizationName,
+          city: user.city,
+          contactNumber: user.phone,
+          bloodBankAvailable: user.role === "blood_bank",
+          createdBy: user._id,
+          legacyOrganization: user._id,
+          isDemo: Boolean(user.isDemo),
+        },
+      },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+    await HospitalStaff.findOneAndUpdate(
+      { userId: user._id },
+      {
+        $set: {
+          hospitalId: hospital._id,
+          accountStatus: verificationStatus === "verified" ? "active" : verificationStatus === "rejected" ? "suspended" : "pending",
+          permissions: ["requests:read", "requests:verify", "requests:update", "bloodBank:update", "donations:read"],
+          assignedBy: request.user._id,
+        },
+      },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    );
   }
 
   const auditWarning = await recordAdminAuditEvent({

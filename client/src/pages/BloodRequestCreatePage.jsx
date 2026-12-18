@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api.js";
 import { FormField, FormMessage, FormPage, getErrorMessage } from "../components/FormControls.jsx";
+import HospitalAutocomplete from "../components/HospitalAutocomplete.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 
 const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const components = [
@@ -12,14 +14,22 @@ const components = [
 ];
 
 function BloodRequestCreatePage() {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [priority, setPriority] = useState("standard");
+  const [city, setCity] = useState("");
+  const [hospitalName, setHospitalName] = useState("");
+  const [hospitalId, setHospitalId] = useState("");
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError("");
+    if (!hospitalId) {
+      setError("Select an active, verified hospital from the suggestions before submitting.");
+      return;
+    }
     setSubmitting(true);
     const form = new FormData(event.currentTarget);
     const data = {
@@ -28,22 +38,15 @@ function BloodRequestCreatePage() {
       quantity: Number(form.get("quantity")),
       priority,
       city: form.get("city").trim(),
-      patientReference: form.get("patientReference").trim(),
+      patientName: form.get("patientName").trim(),
+      contactPhone: form.get("contactPhone").trim(),
       notes: form.get("notes").trim(),
     };
+    data.hospitalId = hospitalId;
     const requiredBy = form.get("requiredBy");
-    const hospitalName = form.get("hospitalName")?.trim();
-    const priorityReason = form.get("priorityReason")?.trim();
-    if (priorityReason) {
-      data.priorityReason = priorityReason;
-    }
     if (requiredBy) {
       data.requiredBy = new Date(requiredBy).toISOString();
     }
-    if (hospitalName) {
-      data.hospitalName = hospitalName;
-    }
-
     try {
       const { data: result } = await api.post("/blood-requests", data);
       navigate(`/requests/${result.request.id}`);
@@ -56,9 +59,10 @@ function BloodRequestCreatePage() {
 
   return (
     <FormPage
-      eyebrow="NEW BLOOD REQUEST"
-      title="Create a request"
-      description="Enter the details confirmed by a qualified healthcare professional."
+      className="common-user-page"
+      eyebrow="REQUEST BLOOD"
+      title="Create a blood request"
+      description="Submit the details needed to coordinate a response. Patient and contact details are private to authorized request participants."
       footer="A request can be cancelled by its creator while it is open or in progress."
     >
       <form className="account-form" onSubmit={handleSubmit}>
@@ -85,24 +89,42 @@ function BloodRequestCreatePage() {
             <option value="emergency">Emergency</option>
           </select>
         </FormField>
-        {priority !== "standard" && (
-          <FormField id="priorityReason" label="Priority reason (10–300 characters)" required>
-            <textarea id="priorityReason" name="priorityReason" rows="3" minLength="10" maxLength="300" required />
-          </FormField>
+        <HospitalAutocomplete
+          id="hospitalName"
+          name="hospitalName"
+          label="Hospital"
+          placeholder="Search verified hospitals by name or location"
+          value={hospitalName}
+          onChange={(value) => {
+            setHospitalName(value);
+            setHospitalId("");
+          }}
+          onSelect={(hospital) => {
+            setHospitalId(hospital.id);
+            setHospitalName(hospital.name);
+            if (hospital.city) {
+              setCity(hospital.city);
+            }
+          }}
+          sourceNote="Suggestions are active, verified JeevaPulse hospital records. A typed name alone cannot assign a request."
+          required
+        />
+        {hospitalName && !hospitalId && (
+          <p className="form-hint">Select a verified hospital suggestion to continue. If your hospital is missing, contact an administrator to add and verify it.</p>
         )}
-        <FormField id="city" label="City" required>
-          <input id="city" name="city" type="text" maxLength="100" required />
+        <FormField id="city" label="Hospital location (city)" required>
+          <input id="city" name="city" type="text" maxLength="100" required value={city} onChange={(event) => setCity(event.target.value)} />
         </FormField>
-        <FormField id="requiredBy" label="Needed by (optional)">
-          <input id="requiredBy" name="requiredBy" type="datetime-local" min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} />
+        <FormField id="requiredBy" label="Required by" required>
+          <input id="requiredBy" name="requiredBy" type="datetime-local" min={new Date(Date.now() + 60000).toISOString().slice(0, 16)} required />
         </FormField>
-        <FormField id="patientReference" label="Internal patient reference (optional)">
-          <input id="patientReference" name="patientReference" type="text" maxLength="80" />
+        <FormField id="patientName" label="Patient name" required>
+          <input id="patientName" name="patientName" type="text" minLength="2" maxLength="80" autoComplete="name" required />
         </FormField>
-        <p className="form-hint">Use only a non-identifying internal reference. Do not enter a patient's name, phone number, address, or medical details.</p>
-        <FormField id="hospitalName" label="Hospital name (optional)">
-          <input id="hospitalName" name="hospitalName" type="text" maxLength="120" />
+        <FormField id="contactPhone" label="Contact number" type="tel" required>
+          <input id="contactPhone" name="contactPhone" type="tel" minLength="7" maxLength="20" defaultValue={user.phone || ""} autoComplete="tel" required />
         </FormField>
+        <p className="form-hint">Patient and contact details are only returned to the request owner, authorized facilities and administrators. Donors see public coordination information only.</p>
         <FormField id="notes" label="Coordination notes (optional)">
           <textarea id="notes" name="notes" rows="3" maxLength="500" />
         </FormField>

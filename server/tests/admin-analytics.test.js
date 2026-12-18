@@ -137,8 +137,13 @@ test("analytics aggregation uses bounded date fields without leaking helper keys
     }
   }
 
-  assert.equal(pipelines.length, 8);
-  for (const pipeline of pipelines) {
+  const datePipelines = pipelines.filter((pipeline) => {
+    const match = pipeline[0].$match;
+    return Object.values(match).some((value) => value && value.$gte);
+  });
+  assert.equal(pipelines.length, 10);
+  assert.equal(datePipelines.length, 8);
+  for (const pipeline of datePipelines) {
     const match = pipeline[0].$match;
     assert.deepEqual(match.isDemo, { $ne: true });
     assert.equal("rangeStart" in match, false);

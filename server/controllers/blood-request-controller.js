@@ -1,4 +1,8 @@
+const crypto = require("node:crypto");
+const mongoose = require("mongoose");
 const { BloodRequest } = require("../models/BloodRequest");
+const { Hospital } = require("../models/Hospital");
+const { User } = require("../models/User");
 const { DonorResponse } = require("../models/DonorResponse");
 const { VolunteerResponse } = require("../models/VolunteerResponse");
 const {
@@ -15,7 +19,20 @@ const {
   notifyAfterAction,
 } = require("../services/notification-service");
 const { recordAdminAuditEvent } = require("../services/admin-audit-service");
+const { analyzeBloodRequest } = require("../services/verification-analysis-service");
 const AppError = require("../utils/app-error");
+
+const guestTrackingTtlMs = 30 * 24 * 60 * 60 * 1000;
+
+function scheduleBloodRequestAnalysis(requestId) {
+  if (mongoose.connection.readyState !== 1) {
+    return;
+  }
+  setImmediate(() => {
+    analyzeBloodRequest({ requestId, triggerSource: "request_created" })
+      .catch((error) => console.error("Background blood request assessment failed:", error.message));
+  });
+}
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -30,6 +47,9 @@ function publicRequestRecord(request, includePrivate) {
     priority: request.priority,
     city: request.city,
     hospitalName: request.hospitalName || null,
+    hospitalId: request.hospitalId || null,
+    hospitalVerificationStatus: request.hospitalVerificationStatus || "pending",
+    workflowStatus: request.workflowStatus || "submitted",
     requiredBy: request.requiredBy || null,
     status: request.status,
     isDemo: Boolean(request.isDemo),
@@ -43,8 +63,14 @@ function publicRequestRecord(request, includePrivate) {
   };
 
   if (includePrivate) {
+    record.requesterName = request.requester?.fullName || null;
     record.patientReference = request.patientReference || null;
+    record.patientName = request.patientName || null;
+    record.contactPhone = request.contactPhone || null;
+    record.guestPatientName = request.guestPatientName || null;
+    record.guestContactPhone = request.guestContactPhone || null;
     record.notes = request.notes || null;
+    record.hospitalVerificationNotes = request.hospitalVerificationNotes || null;
     record.priorityHistory = (request.priorityHistory || []).map((item) => {
       const actor = item.actor;
       const isPopulated = actor && actor.fullName !== undefined;
@@ -80,9 +106,27 @@ async function notifyRequestParticipants(bloodRequest, actorId, type, title, mes
 }
 
 function buildBloodRequestFilter(user, query) {
-  const filter = {};
-  if (["donor", "volunteer"].includes(user.role)) {
-    filter.status = { $in: ["open", "in_progress"] };
+  const filter = { isDemo: { $ne: true } };
+  const donorVisibleRequests = {
+    status: { $in: ["open", "in_progress"] },
+    hospitalVerificationStatus: "verified",
+    workflowStatus: { $in: ["verified", "donor_response_received", "blood_arranged"] },
+  };
+  if (query.mine && ["user", "donor", "requester", "volunteer"].includes(user.role)) {
+    filter.requester = user._id;
+    if (query.status) {
+      filter.status = query.status;
+    }
+  } else if (user.role === "user") {
+    filter.$or = [
+      donorVisibleRequests,
+      { requester: user._id },
+    ];
+    if (query.status) {
+      filter.status = query.status;
+    }
+  } else if (["donor", "volunteer"].includes(user.role)) {
+    Object.assign(filter, donorVisibleRequests);
   } else {
     if (user.role !== "admin") {
       filter.requester = user._id;
@@ -106,13 +150,27 @@ function buildBloodRequestFilter(user, query) {
   return filter;
 }
 
+async function resolveHospitalRecord(data) {
+  if (!data.hospitalId) {
+    throw new AppError(400, "Select an active, verified hospital from the suggestions");
+  }
+  const hospital = await Hospital.findOne({
+    _id: data.hospitalId,
+    isActive: true,
+    verificationStatus: "verified",
+  });
+  if (!hospital) {
+    throw new AppError(400, "Choose an active, verified hospital from the suggestions");
+  }
+  return hospital;
+}
+
 async function listBloodRequests(request, response) {
   const page = Number(request.query.page) || 1;
   const limit = Number(request.query.limit) || 20;
   const filter = buildBloodRequestFilter(request.user, request.query);
 
-  const [items, totalItems] = await Promise.all([
-    BloodRequest.aggregate([
+  const pipeline = [
       { $match: filter },
       {
         $addFields: {
@@ -131,12 +189,32 @@ async function listBloodRequests(request, response) {
       { $skip: (page - 1) * limit },
       { $limit: limit },
       { $project: { priorityOrder: 0 } },
-    ]),
+  ];
+  if (request.user.role === "admin") {
+    pipeline.push(
+      {
+        $lookup: {
+          from: User.collection.name,
+          localField: "requester",
+          foreignField: "_id",
+          as: "requesterRecord",
+        },
+      },
+      { $addFields: { requesterName: { $arrayElemAt: ["$requesterRecord.fullName", 0] } } },
+      { $project: { requesterRecord: 0 } },
+    );
+  }
+
+  const [items, totalItems] = await Promise.all([
+    BloodRequest.aggregate(pipeline),
     BloodRequest.countDocuments(filter),
   ]);
 
   return response.json({
-    items: items.map((item) => publicRequestRecord(item, false)),
+    items: items.map((item) => ({
+      ...publicRequestRecord(item, false),
+      ...(request.user.role === "admin" ? { requesterName: item.requesterName || null } : {}),
+    })),
     pagination: {
       page,
       limit,
@@ -151,21 +229,39 @@ async function createBloodRequest(request, response) {
   const userIsHospital = request.user.role === "hospital";
   const priority = data.priority || "standard";
   const priorityReason = data.priorityReason?.trim();
-  if (priority !== "standard" && (!priorityReason || priorityReason.length < 10)) {
-    throw new AppError(400, "A 10 to 300 character reason is required for urgent or emergency priority");
+  if (priorityReason && (priorityReason.length < 10 || priorityReason.length > 300)) {
+    throw new AppError(400, "A priority reason must be between 10 and 300 characters");
+  }
+  const linkedHospital = userIsHospital
+    ? await Hospital.findOne({
+      legacyOrganization: request.user._id,
+      isActive: true,
+      verificationStatus: "verified",
+    })
+    : await resolveHospitalRecord(data);
+  if (userIsHospital && !linkedHospital) {
+    throw new AppError(403, "This hospital account is not linked to a verified hospital record");
   }
   const bloodRequest = await BloodRequest.create({
     requester: request.user._id,
-    createdByRole: userIsHospital ? "hospital" : "requester",
+    createdByRole: userIsHospital
+      ? "hospital"
+      : request.user.role === "user"
+        ? "user"
+        : "requester",
     bloodGroup: data.bloodGroup,
     component: data.component,
     quantity: data.quantity,
     priority,
-    city: data.city.trim(),
-    hospitalName: userIsHospital
-      ? request.user.organizationName
-      : data.hospitalName?.trim(),
+    city: linkedHospital?.city || data.city.trim(),
+    hospitalName: userIsHospital ? request.user.organizationName : linkedHospital.hospitalName,
+    hospitalNameSnapshot: linkedHospital.hospitalName,
+    hospitalId: linkedHospital._id,
+    hospitalVerificationStatus: "pending",
+    workflowStatus: "pending_hospital_verification",
     patientReference: data.patientReference?.trim(),
+    patientName: data.patientName?.trim(),
+    contactPhone: data.contactPhone?.trim(),
     requiredBy: data.requiredBy,
     notes: data.notes?.trim(),
     status: "open",
@@ -178,9 +274,10 @@ async function createBloodRequest(request, response) {
     priorityHistory: priority === "standard" ? [] : [{
       toPriority: priority,
       actor: request.user._id,
-      reason: priorityReason,
+      ...(priorityReason ? { reason: priorityReason } : {}),
     }],
   });
+  scheduleBloodRequestAnalysis(bloodRequest._id);
   const notificationWarning = priority === "emergency"
     ? await notifyAfterAction(() => notifyActiveAdminsOfEmergency({
       actorId: request.user._id,
@@ -197,17 +294,159 @@ async function createBloodRequest(request, response) {
   });
 }
 
+function hashGuestTrackingToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function createGuestBloodRequest(request, response) {
+  const data = request.body;
+  const priority = data.priority || "standard";
+  const priorityReason = data.priorityReason?.trim();
+  if (priorityReason && (priorityReason.length < 10 || priorityReason.length > 300)) {
+    throw new AppError(400, "A priority reason must be between 10 and 300 characters");
+  }
+
+  const trackingToken = crypto.randomBytes(32).toString("hex");
+  const trackingExpiresAt = new Date(Date.now() + guestTrackingTtlMs);
+  const linkedHospital = await resolveHospitalRecord(data);
+  const bloodRequest = await BloodRequest.create({
+    createdByRole: "requester",
+    bloodGroup: data.bloodGroup,
+    component: data.component,
+    quantity: data.quantity,
+    priority,
+    city: linkedHospital?.city || data.city.trim(),
+    hospitalName: linkedHospital.hospitalName,
+    hospitalNameSnapshot: linkedHospital.hospitalName,
+    hospitalId: linkedHospital._id,
+    hospitalVerificationStatus: "pending",
+    workflowStatus: "pending_hospital_verification",
+    guestPatientName: data.patientName.trim(),
+    guestContactPhone: data.contactPhone.trim(),
+    guestTrackingTokenHash: hashGuestTrackingToken(trackingToken),
+    guestAccessExpiresAt: trackingExpiresAt,
+    requiredBy: data.requiredBy,
+    status: "open",
+    statusHistory: [{
+      status: "open",
+      note: "Guest request created",
+      changedAt: new Date(),
+    }],
+    priorityHistory: priority === "standard" ? [] : [{
+      toPriority: priority,
+      ...(priorityReason ? { reason: priorityReason } : {}),
+    }],
+  });
+  scheduleBloodRequestAnalysis(bloodRequest._id);
+
+  const notificationWarning = priority === "emergency"
+    ? await notifyAfterAction(() => notifyActiveAdminsOfEmergency({
+      title: "Emergency-priority guest request needs review",
+      message: "A guest blood request was marked emergency priority. This internal alert does not contact emergency services or assign responders. For immediate danger, contact local emergency services directly.",
+      resourceId: bloodRequest._id,
+      eventKey: `emergency-attention:${bloodRequest._id}:guest-created`,
+    }))
+    : null;
+
+  return response.status(201).json({
+    request: publicRequestRecord(bloodRequest, false),
+    trackingToken,
+    trackingExpiresAt,
+    ...(notificationWarning ? { notificationWarning } : {}),
+  });
+}
+
+async function trackGuestBloodRequest(request, response) {
+  const bloodRequest = await BloodRequest.findOne({
+    guestTrackingTokenHash: hashGuestTrackingToken(request.body.token),
+    guestAccessExpiresAt: { $gt: new Date() },
+    requester: { $exists: false },
+  })
+    .select("+guestTrackingTokenHash +guestAccessExpiresAt")
+    .populate("priorityHistory.actor", "fullName role")
+    .lean();
+
+  if (!bloodRequest) {
+    throw new AppError(404, "Tracking link is invalid or has expired");
+  }
+
+  const [donorResponses, volunteerResponses] = await Promise.all([
+    getRequestResponses(bloodRequest._id),
+    getRequestVolunteerResponses(bloodRequest._id),
+  ]);
+  return response.json({
+    request: {
+      ...publicRequestRecord(bloodRequest, true),
+      canCancel: ["open", "in_progress"].includes(bloodRequest.status),
+    },
+    responses: donorResponses,
+    volunteerResponses,
+    trackingExpiresAt: bloodRequest.guestAccessExpiresAt,
+  });
+}
+
+async function cancelGuestBloodRequest(request, response) {
+  const tokenHash = hashGuestTrackingToken(request.body.token);
+  const current = await BloodRequest.findOne({
+    _id: request.params.id,
+    guestTrackingTokenHash: tokenHash,
+    guestAccessExpiresAt: { $gt: new Date() },
+    requester: { $exists: false },
+  }).select("+guestTrackingTokenHash +guestAccessExpiresAt");
+
+  if (!current) {
+    throw new AppError(404, "Tracking link is invalid or has expired");
+  }
+  if (!["open", "in_progress"].includes(current.status)) {
+    throw new AppError(409, "This request can no longer be cancelled");
+  }
+
+  const updated = await BloodRequest.findOneAndUpdate(
+    {
+      _id: current._id,
+      status: current.status,
+      guestTrackingTokenHash: tokenHash,
+      guestAccessExpiresAt: { $gt: new Date() },
+    },
+    {
+      $set: { status: "cancelled", workflowStatus: "cancelled" },
+      $push: {
+        statusHistory: {
+          $each: [{
+            status: "cancelled",
+            note: "Cancelled by requester through secure tracking link",
+            changedAt: new Date(),
+          }],
+          $slice: -20,
+        },
+      },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!updated) {
+    throw new AppError(409, "The request changed while you were cancelling it. Refresh and try again.");
+  }
+
+  return response.json({ request: publicRequestRecord(updated, true) });
+}
+
 async function getBloodRequest(request, response) {
-  const bloodRequest = await BloodRequest.findById(request.params.id)
+  const bloodRequest = await BloodRequest.findOne({
+    _id: request.params.id,
+    isDemo: { $ne: true },
+  })
+    .populate("requester", "fullName")
     .populate("priorityHistory.actor", "fullName role")
     .lean();
   if (!bloodRequest) {
     throw new AppError(404, "Blood request not found");
   }
 
-  const isDonor = request.user.role === "donor";
+  const hasDonorAccess = ["user", "donor", "requester"].includes(request.user.role);
+  const isOwner = requestIsOwnedBy(request.user, bloodRequest);
+  const isDonor = hasDonorAccess && !isOwner;
   const isVolunteer = request.user.role === "volunteer";
-  const myResponse = isDonor
+  const myResponse = hasDonorAccess
     ? await DonorResponse.findOne({ request: bloodRequest._id, donor: request.user._id }).select("status")
     : null;
   const myVolunteerResponse = isVolunteer
@@ -217,14 +456,16 @@ async function getBloodRequest(request, response) {
     throw new AppError(404, "Blood request not found");
   }
 
-  const record = publicRequestRecord(bloodRequest, !isDonor && !isVolunteer);
-  if (isDonor) {
+  const record = publicRequestRecord(bloodRequest, isOwner || (!hasDonorAccess && !isVolunteer));
+  record.isOwner = isOwner;
+  if (hasDonorAccess && !isOwner) {
     record.myResponseStatus = myResponse?.status || null;
-  } else if (isVolunteer) {
+  }
+  if (isVolunteer) {
     record.myVolunteerResponseStatus = myVolunteerResponse?.status || null;
     record.myVolunteerSharePhone = myVolunteerResponse?.sharePhone || false;
-  } else {
-    const isOwner = requestIsOwnedBy(request.user, bloodRequest);
+  }
+  if (isOwner || request.user.role === "admin") {
     record.canCancel = isOwner || request.user.role === "admin";
     record.canUpdateStatus = request.user.role === "admin"
       || (isOwner && request.user.role === "hospital");
@@ -247,7 +488,14 @@ async function updateRequestStatus(request, response) {
   const updated = await BloodRequest.findOneAndUpdate(
     { _id: current._id, status: current.status },
     {
-      $set: { status: request.body.status },
+      $set: {
+        status: request.body.status,
+        ...(request.body.status === "cancelled"
+          ? { workflowStatus: "cancelled" }
+          : request.body.status === "fulfilled"
+            ? { workflowStatus: "completed" }
+            : {}),
+      },
       $push: {
         statusHistory: {
           $each: [{
@@ -317,7 +565,7 @@ async function updateRequestPriority(request, response) {
             fromPriority: current.priority,
             toPriority: nextPriority,
             actor: request.user._id,
-            reason: request.body.reason.trim(),
+            ...(request.body.reason?.trim() ? { reason: request.body.reason.trim() } : {}),
             changedAt: new Date(),
           }],
           $slice: -20,
@@ -366,10 +614,13 @@ async function updateRequestPriority(request, response) {
 
 module.exports = {
   buildBloodRequestFilter,
+  cancelGuestBloodRequest,
   createBloodRequest,
+  createGuestBloodRequest,
   getBloodRequest,
   listBloodRequests,
   publicRequestRecord,
+  trackGuestBloodRequest,
   updateRequestPriority,
   updateRequestStatus,
 };

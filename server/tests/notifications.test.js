@@ -114,6 +114,7 @@ test("notification service deduplicates recipients and excludes the actor", asyn
   assert.equal(calls[0].filter.dedupeKey, `response-1:${recipientId}`);
   assert.equal(calls[0].options.session, session);
   assert.equal(calls[0].update.$setOnInsert.resourceId, requestId);
+  assert.equal(calls[0].update.$setOnInsert.actor, actorId);
 });
 
 test("only newly created in-app notifications are emailed to opted-in accounts", async () => {

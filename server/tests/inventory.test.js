@@ -127,7 +127,11 @@ test("inventory CSV export retains organization scoping and returns attachment h
     BloodInventory.find = originalFind;
   }
 
-  assert.deepEqual(queryFilter, { organization: organizationId, bloodGroup: "A+" });
+  assert.deepEqual(queryFilter, {
+    isDemo: { $ne: true },
+    organization: organizationId,
+    bloodGroup: "A+",
+  });
   assert.equal(headers["Content-Type"], "text/csv; charset=utf-8");
   assert.match(headers["Content-Disposition"], /attachment; filename="jeevapulse-inventory\.csv"/);
   assert.equal(headers["Cache-Control"], "no-store");

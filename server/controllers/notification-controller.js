@@ -5,6 +5,7 @@ function serializeNotification(notification) {
   return {
     id: notification._id,
     type: notification.type,
+    actorName: notification.actor?.fullName || null,
     title: notification.title,
     message: notification.message,
     resourceType: notification.resourceType,
@@ -18,13 +19,14 @@ function serializeNotification(notification) {
 async function listNotifications(request, response) {
   const page = Number(request.query.page) || 1;
   const limit = Number(request.query.limit) || 20;
-  const filter = { recipient: request.user._id };
+  const filter = { recipient: request.user._id, isDemo: { $ne: true } };
   if (request.query.unreadOnly) {
     filter.readAt = null;
   }
 
   const [notifications, totalItems, unreadCount] = await Promise.all([
     Notification.find(filter)
+      .populate("actor", "fullName")
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -44,6 +46,7 @@ async function getUnreadCount(request, response) {
   const unreadCount = await Notification.countDocuments({
     recipient: request.user._id,
     readAt: null,
+    isDemo: { $ne: true },
   });
   return response.json({ unreadCount });
 }
@@ -70,7 +73,7 @@ async function markNotificationRead(request, response) {
 
 async function markAllNotificationsRead(request, response) {
   const result = await Notification.updateMany(
-    { recipient: request.user._id, readAt: null },
+    { recipient: request.user._id, readAt: null, isDemo: { $ne: true } },
     { $set: { readAt: new Date() } },
   );
   return response.json({ updatedCount: result.modifiedCount });

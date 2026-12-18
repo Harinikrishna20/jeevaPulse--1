@@ -37,9 +37,10 @@ Edit `server\.env` and configure:
   ```
 
 - `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASSWORD`, and `EMAIL_FROM` — SMTP settings needed for password recovery and optional, double-opt-in notification emails.
+- `GOOGLE_CLIENT_ID` in `server\.env` and the same public client ID as `VITE_GOOGLE_CLIENT_ID` in `client\.env` — enables Google sign-in. Create an OAuth 2.0 Web application client in Google Cloud Console, add the frontend origins under **Authorized JavaScript origins** (for local development, `http://localhost:5173`), and use its client ID in both files. The client ID is public; do not put a client secret in Vite configuration. Restart the API and Vite after configuring it.
 - `INVENTORY_EXPIRY_ALERT_DAYS` and `INVENTORY_LOW_STOCK_THRESHOLD` — optional inventory alert thresholds (defaults: 30 days and 5 units).
 
-If you do not have a database yet, remove or leave `MONGODB_URI` blank; database-backed APIs report that the database is unavailable. Authentication routes require a configured JWT secret and MongoDB. Password recovery returns a configuration error until SMTP is configured. Never commit `.env` files or share credentials.
+If you do not have a database yet, remove or leave `MONGODB_URI` blank; database-backed APIs report that the database is unavailable. Authentication routes require a configured JWT secret and MongoDB. Hospital account creation and inventory/transfer writes use MongoDB transactions, so use MongoDB Atlas or another replica-set deployment; a standalone local MongoDB server does not support these operations. Password recovery returns a configuration error until SMTP is configured. Google sign-in displays a setup notice until both Google client ID settings are added. Never commit `.env` files or share credentials.
 
 For production, set `NODE_ENV=production`, `MONGODB_URI`, a randomly generated `JWT_SECRET` of at least 32 bytes, and `CLIENT_ORIGIN` to the exact HTTPS frontend origin (for example, `https://app.example.com`, with no path). The API fails startup if these requirements are not met; the development defaults are not accepted in production.
 
@@ -76,7 +77,23 @@ The API health endpoint is `http://localhost:5000/api/health`. If `MONGODB_URI` 
 
 ## Authentication setup
 
-Public registration supports donor, requester, volunteer, hospital, and blood-bank accounts. Hospital and blood-bank accounts begin as pending and cannot use verified-organization routes until an administrator approves them. Administrator accounts cannot be created through public registration.
+Public registration creates only a common personal account with full name, email, password, and date of birth. A user can donate and request blood with that same account; donation profile details are collected only when they choose to donate. Google sign-in creates the same common account and prompts for date of birth if it is missing. The login page has separate User, Hospital, and Admin choices, each of which opens its own dashboard. Hospital accounts cannot register publicly: an administrator creates them from **Admin dashboard → Hospitals → Register Hospital**. The account is stored with the `hospital` role, a bcrypt-hashed password, a verified hospital directory record, and an active hospital-staff assignment. Administrators are provisioned only through the secure setup script.
+
+Blood requests are assigned to a hospital only when the requester selects an active, verified directory suggestion; the API stores its MongoDB ID on the request. Typed hospital names are preserved for review but never create an assignment. An administrator can link an older unassigned request from its detail page by selecting a verified hospital record and confirming the action. Hospital portals query by that exact hospital ID, so another hospital cannot see the request.
+
+Existing donor/requester accounts and legacy organization accounts can be migrated without deleting their records. First configure `MONGODB_URI`, back up the database, and inspect the dry-run counts:
+
+```powershell
+npm run migrate:unified-users --workspace server
+```
+
+After confirming the target database and reviewing the backup, apply the migration:
+
+```powershell
+npm run migrate:unified-users --workspace server -- --apply
+```
+
+The migration preserves user IDs, converts donor/requester roles to the common `user` role, creates missing donor profiles, links legacy organization accounts to hospital/staff records, and attaches old requests to pending hospital records. Requests without prior hospital verification remain unavailable to donors until a hospital staff member or administrator reviews them. Legacy users without a date of birth can complete it from their profile after signing in.
 
 To provision the first administrator, set these variables in the current PowerShell session and run the one-time command. Use a unique password of at least 12 characters:
 
@@ -88,7 +105,16 @@ npm run create-admin --workspace server
 Remove-Item Env:ADMIN_NAME, Env:ADMIN_EMAIL, Env:ADMIN_PASSWORD
 ```
 
-The script refuses to overwrite an existing account. Admin verification requests use `PATCH /api/admin/organizations/:id/verification` with `{ "verificationStatus": "verified" }` or `"rejected"`.
+The script refuses to overwrite an existing account. Sign in at `/login` and choose **Admin Login**. From the dedicated admin dashboard, open **Hospitals** and use **Register Hospital** to enter the hospital name, email, phone, address, city, and an initial password (12–72 bytes). The new account can then use **Hospital Login**; deactivating it from the hospital account list blocks future logins. Existing hospital directory listings and legacy hospital/blood-bank accounts can still be managed through the review and staff-assignment tools.
+
+To test the three dashboards without creating demo records:
+
+1. Sign up normally and use **User Login**. Confirm that the user dashboard, donation profile, request flow, hospital directory, and activity pages use the same account. For an active, hospital-verified packed-red-cell request, use **Find donors** to search only opted-in profiles; direct attempts to open `/hospital-staff` or `/admin/dashboard` must be denied.
+2. Provision the first administrator with `npm run create-admin --workspace server`, then use **Admin Login**. Confirm the separate admin dashboard, create a hospital under **Hospitals → Register Hospital**, and link any older unassigned request from its detail page by selecting and confirming the correct hospital.
+3. Use the hospital email and initial password with **Hospital Login**. Confirm it opens `/hospital-staff`; deactivate it as admin and verify the next login is rejected with an inactive-account message. Reactivate it to restore access.
+4. Confirm a hospital login cannot open `/admin/dashboard` and its hospital portal only shows requests assigned to its own account.
+
+The application uses actual MongoDB records for its dashboards. No hospital account or operational statistic is pre-seeded by this workflow. The automated test suite stubs persistence for account workflow tests; it does not connect to your database.
 
 Access tokens expire after 12 hours. The browser keeps them in session storage; signing out or changing a password revokes the token family through a per-account session version. This is a starter authentication flow, not a substitute for a production security review.
 
@@ -103,7 +129,7 @@ Invoke-RestMethod http://localhost:5000/api/health
 
 ## Current phase
 
-Phase 1–16 foundation: authentication, public role registration, login/logout, password reset (SMTP required), profile edits, donor availability and contact-sharing consent, opt-in email notifications with address confirmation, blood request creation/tracking, donor responses, non-clinical volunteer offers, status history, audited priority escalation with internal admin attention alerts, blood component inventory, atomic stock movements, expiry/low-stock reports with a daily scheduled alert runner, cross-organization inventory transfers, in-app notifications, organization-verified donation records, administrator organization review and audit history, an experimental aggregated demand outlook, admin analytics and recent activity, and an opt-in fictional demo-data seeder with management controls. Request details include city-only OpenStreetMap links; Socket.IO live updates, broader role-specific analytics dashboards, precise geolocation, trained AI, emergency dispatch, and donation camp management are not implemented.
+The application includes common personal accounts for both donation and request workflows; role-restricted admin and hospital staff portals; a verified hospital directory; pending hospital verification for new requests; request status histories; donor responses; opt-in donor contact and match-directory sharing; and a deterministic packed-red-cell compatibility aid. The compatibility aid uses self-reported donor groups and city-level matching only; it is not AI, medical approval, or a substitute for blood-bank testing and crossmatching. Request details include city-only OpenStreetMap links; precise geolocation, trained AI, emergency dispatch, and donation camp management are not implemented.
 
 ## Phase 3 API
 
@@ -118,8 +144,8 @@ Donor contact details are withheld from request coordinators unless the donor ex
 
 ## Phase 6 emergency escalation
 
-- `PATCH /api/blood-requests/:id/priority` — a request owner or administrator raises an active request from standard to urgent/emergency or urgent to emergency. A 10–300 character reason is required and the change is recorded in the request's private priority audit history.
-- Creating a request with urgent or emergency priority also requires a reason and is recorded in that audit history.
+- `PATCH /api/blood-requests/:id/priority` — a request owner or administrator raises an active request from standard to urgent/emergency or urgent to emergency. A reason is optional; the change is recorded in the request's private priority audit history.
+- Creating a request with urgent or emergency priority is recorded in that audit history; a reason is not required.
 
 Priority can never be lowered through this workflow. Escalations are self-reported coordination signals, not clinical triage; emergency-priority requests create internal in-app admin attention notifications but do not page responders or contact emergency services. Emergency requests sort ahead of lower-priority requests in the existing request list. If there is immediate danger, contact local emergency services. Donor-facing request records show the priority but do not reveal private escalation reasons.
 

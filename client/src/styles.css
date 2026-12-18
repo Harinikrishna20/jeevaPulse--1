@@ -47,6 +47,7 @@ a {
   overflow: hidden;
   background:
     radial-gradient(ellipse at 86% 20%, rgba(255, 233, 227, .48), transparent 28%),
+    url("/jeevapulse-background.svg") center top / 100% auto repeat-y,
     #fffaf8;
 }
 
@@ -107,6 +108,16 @@ a {
 
 .top-nav a:hover {
   color: var(--red);
+}
+
+.nav-account-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #39343a;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .top-nav .nav-cta {
@@ -1328,14 +1339,6 @@ h1 span {
 
 .request-facts .wide-fact {
   grid-column: 1 / -1;
-}
-
-.location-map-action {
-  margin-top: 17px;
-}
-
-.location-map-action .form-hint {
-  margin: 7px 0 0;
 }
 
 .response-action {

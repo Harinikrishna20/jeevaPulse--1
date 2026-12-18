@@ -5,6 +5,7 @@ import { FormField, FormMessage, FormPage, getErrorMessage } from "../components
 import { useAuth } from "../context/AuthContext.jsx";
 
 const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+const commonUserRoles = ["user", "donor", "requester", "volunteer"];
 
 function ProfilePage() {
   const { user, refreshUser, clearSession } = useAuth();
@@ -14,6 +15,7 @@ function ProfilePage() {
     phone: user.phone || "",
     city: user.city || "",
     bloodGroup: user.bloodGroup || "",
+    dateOfBirth: user.dateOfBirth ? new Date(user.dateOfBirth).toISOString().slice(0, 10) : "",
   });
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -33,7 +35,10 @@ function ProfilePage() {
       phone: profile.phone.trim(),
       city: profile.city.trim(),
     };
-    if (user.role === "donor" && profile.bloodGroup) {
+    if (profile.dateOfBirth) {
+      updates.dateOfBirth = profile.dateOfBirth;
+    }
+    if (commonUserRoles.includes(user.role) && profile.bloodGroup) {
       updates.bloodGroup = profile.bloodGroup;
     }
     try {
@@ -109,12 +114,25 @@ function ProfilePage() {
         </FormField>
         <FormField id="phone" label="Phone number" type="tel" value={profile.phone} onChange={(event) => setProfile({ ...profile, phone: event.target.value })} autoComplete="tel" />
         <FormField id="city" label="City" value={profile.city} onChange={(event) => setProfile({ ...profile, city: event.target.value })} autoComplete="address-level2" />
-        {user.role === "donor" && (
+        {commonUserRoles.includes(user.role) && (
           <FormField id="bloodGroup" label="Blood group (self-reported)">
             <select id="bloodGroup" name="bloodGroup" value={profile.bloodGroup} onChange={(event) => setProfile({ ...profile, bloodGroup: event.target.value })}>
               <option value="">Not provided</option>
               {bloodGroups.map((group) => <option value={group} key={group}>{group}</option>)}
             </select>
+          </FormField>
+        )}
+        {commonUserRoles.includes(user.role) && (
+          <FormField id="dateOfBirth" label="Date of birth" type="date" value={profile.dateOfBirth} onChange={(event) => setProfile({ ...profile, dateOfBirth: event.target.value })}>
+            <input
+              id="dateOfBirth"
+              name="dateOfBirth"
+              type="date"
+              value={profile.dateOfBirth}
+              onChange={(event) => setProfile({ ...profile, dateOfBirth: event.target.value })}
+              max={new Date().toISOString().slice(0, 10)}
+              autoComplete="bday"
+            />
           </FormField>
         )}
         <button className="button button-primary form-submit" type="submit" disabled={saving}>{saving ? "Saving…" : "Save profile"}</button>

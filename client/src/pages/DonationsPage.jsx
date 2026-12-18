@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FormField, FormMessage, getErrorMessage } from "../components/FormControls.jsx";
+import HospitalAutocomplete from "../components/HospitalAutocomplete.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import api from "../services/api.js";
 
@@ -9,8 +10,9 @@ function dateLabel(value) {
 }
 
 function DonorDonationsPage() {
-  const [organizations, setOrganizations] = useState([]);
   const [records, setRecords] = useState([]);
+  const [organizationSearch, setOrganizationSearch] = useState("");
+  const [selectedOrganization, setSelectedOrganization] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -20,12 +22,8 @@ function DonorDonationsPage() {
   async function loadDonations() {
     setError("");
     try {
-      const [organizationResult, recordResult] = await Promise.all([
-        api.get("/donations/organizations"),
-        api.get("/donations/me"),
-      ]);
-      setOrganizations(organizationResult.data.items);
-      setRecords(recordResult.data.items);
+      const { data } = await api.get("/donations/me");
+      setRecords(data.items);
     } catch (requestError) {
       setError(getErrorMessage(requestError, "Could not load donation records."));
     } finally {
@@ -39,6 +37,10 @@ function DonorDonationsPage() {
 
   async function submitDonation(event) {
     event.preventDefault();
+    if (!selectedOrganization) {
+      setError("Select a verified hospital or blood bank from the suggestions.");
+      return;
+    }
     const formElement = event.currentTarget;
     setSaving(true);
     setError("");
@@ -46,7 +48,7 @@ function DonorDonationsPage() {
     setWarning("");
     const formData = new FormData(event.currentTarget);
     const data = {
-      organizationId: formData.get("organizationId"),
+      organizationId: selectedOrganization.id,
       donationDate: formData.get("donationDate"),
       referenceCode: formData.get("referenceCode")?.trim(),
     };
@@ -56,6 +58,8 @@ function DonorDonationsPage() {
       setMessage("Donation record submitted for organization review.");
       setWarning(result.notificationWarning || "");
       formElement.reset();
+      setSelectedOrganization(null);
+      setOrganizationSearch("");
       await loadDonations();
     } catch (requestError) {
       setError(getErrorMessage(requestError, "Could not submit this donation record."));
@@ -79,38 +83,42 @@ function DonorDonationsPage() {
 
       <section className="donation-submit-panel">
         <h2>Submit a donation record</h2>
-        {organizations.length === 0 && !loading ? (
-          <p className="form-hint">No verified organizations are available right now.</p>
-        ) : (
-          <form className="donation-submit-form" onSubmit={submitDonation}>
-            <FormField id="organizationId" label="Organization" required>
-              <select id="organizationId" name="organizationId" required defaultValue="">
-                <option value="" disabled>Select the organization</option>
-                {organizations.map((organization) => (
-                  <option value={organization.id} key={organization.id}>
-                    {organization.isDemo ? "[DEMO] " : ""}{organization.name}{organization.city ? ` · ${organization.city}` : ""}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-            <FormField id="donationDate" label="Donation date" required>
-              <input
-                id="donationDate"
-                name="donationDate"
-                type="date"
-                max={new Date().toISOString().slice(0, 10)}
-                required
-              />
-            </FormField>
-            <FormField id="referenceCode" label="Organization reference (optional)">
-              <input id="referenceCode" name="referenceCode" maxLength="80" />
-            </FormField>
-            <p className="form-hint">The organization will verify this record against its own records. Do not enter patient details or medical information.</p>
-            <button className="button button-primary" type="submit" disabled={saving || organizations.length === 0}>
-              {saving ? "Submitting…" : "Submit for verification"}
-            </button>
-          </form>
-        )}
+        <form className="donation-submit-form" onSubmit={submitDonation}>
+          <HospitalAutocomplete
+            id="donation-organization"
+            label="Verified organization"
+            placeholder="Search a hospital or blood bank"
+            endpoint="/donations/organizations"
+            value={organizationSearch}
+            onChange={(value) => {
+              setOrganizationSearch(value);
+              if (selectedOrganization?.name !== value) {
+                setSelectedOrganization(null);
+              }
+            }}
+            onSelect={(organization) => {
+              setSelectedOrganization(organization);
+              setOrganizationSearch(organization.name);
+            }}
+            required
+          />
+          <FormField id="donationDate" label="Donation date" required>
+            <input
+              id="donationDate"
+              name="donationDate"
+              type="date"
+              max={new Date().toISOString().slice(0, 10)}
+              required
+            />
+          </FormField>
+          <FormField id="referenceCode" label="Organization reference (optional)">
+            <input id="referenceCode" name="referenceCode" maxLength="80" />
+          </FormField>
+          <p className="form-hint">The organization will verify this record against its own records. Do not enter patient details or medical information.</p>
+          <button className="button button-primary" type="submit" disabled={saving}>
+            {saving ? "Submitting…" : "Submit for verification"}
+          </button>
+        </form>
       </section>
 
       <section className="donation-records-section">
@@ -271,7 +279,8 @@ function OrganizationDonationsPage() {
 
 function DonationsPage() {
   const { user } = useAuth();
-  return user.role === "donor" ? <DonorDonationsPage /> : <OrganizationDonationsPage />;
+  const isOrganization = ["hospital", "blood_bank"].includes(user.role);
+  return isOrganization ? <OrganizationDonationsPage /> : <DonorDonationsPage />;
 }
 
 export default DonationsPage;
