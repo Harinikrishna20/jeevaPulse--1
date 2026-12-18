@@ -22,11 +22,16 @@ const transfersRoute = require("./routes/transfers");
 const volunteersRoute = require("./routes/volunteers");
 
 const app = express();
+const allowedClientOrigins = [process.env.CLIENT_ORIGIN || "http://localhost:5173"];
+
+if (process.env.NODE_ENV !== "production") {
+  allowedClientOrigins.push(/^http:\/\/(localhost|127\.0\.0\.1):517[3-9]$/);
+}
 
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({
-  origin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
+  origin: allowedClientOrigins,
 }));
 app.use(express.json({ limit: "10kb" }));
 app.use(rateLimit({
